@@ -470,11 +470,11 @@ function drawRoundedRect(
   ctx.fill();
 }
 
-export function renderQrCanvas(
+export async function renderQrCanvas(
   canvas: HTMLCanvasElement,
   content: string,
   opts: QrStyleOptions
-): void {
+): Promise<void> {
   if (!canvas || typeof canvas.getContext !== 'function') return;
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
@@ -610,18 +610,22 @@ export function renderQrCanvas(
     drawRoundedRect(ctx, lx - pad, ly - pad, boxSize + pad * 2, boxSize + pad * 2, boxSize * 0.28);
 
     if (opts.logoMode === 'custom' && opts.logoDataUrl && typeof Image !== 'undefined') {
-      const img = new Image();
-      img.onload = () => {
-        ctx.save();
-        ctx.beginPath();
-        if (typeof ctx.roundRect === 'function') {
-          ctx.roundRect(lx, ly, boxSize, boxSize, boxSize * 0.22);
-          ctx.clip();
-        }
-        ctx.drawImage(img, lx, ly, boxSize, boxSize);
-        ctx.restore();
-      };
-      img.src = opts.logoDataUrl;
+      await new Promise<void>(resolve => {
+        const img = new Image();
+        img.onload = () => {
+          ctx.save();
+          ctx.beginPath();
+          if (typeof ctx.roundRect === 'function') {
+            ctx.roundRect(lx, ly, boxSize, boxSize, boxSize * 0.22);
+            ctx.clip();
+          }
+          ctx.drawImage(img, lx, ly, boxSize, boxSize);
+          ctx.restore();
+          resolve();
+        };
+        img.onerror = () => resolve();
+        img.src = opts.logoDataUrl!;
+      });
     } else if (opts.logoMode === 'text') {
       const text = (opts.logoText || 'S').trim().slice(0, 3).toUpperCase();
       ctx.fillStyle = fillPaint;

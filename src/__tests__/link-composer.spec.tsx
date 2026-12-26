@@ -1,0 +1,121 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/preact';
+import { Provider } from 'jotai';
+import { LinkComposer } from '@src/components/LinkComposer';
+import type { SinkInstance, SinkLink } from '@src/types/sink';
+
+const instanceA: SinkInstance = {
+  id: 'inst-a',
+  name: 'Instance A',
+  url: 'https://a.example.com',
+  token: 'token-a',
+};
+
+const instanceB: SinkInstance = {
+  id: 'inst-b',
+  name: 'Instance B',
+  url: 'https://b.example.com',
+  token: 'token-b',
+};
+
+const linkFromA: SinkLink = {
+  id: 'id-a1',
+  url: 'https://example.com/matched',
+  slug: 'match-a',
+  comment: 'Link on instance A',
+  createdAt: 1000,
+  updatedAt: 1000,
+};
+
+describe('LinkComposer edit state regression tests', () => {
+  beforeEach(() => {
+    globalThis.fetch = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      headers: { get: () => 'application/json' },
+      text: async () => JSON.stringify({ data: [] }),
+    })) as unknown as typeof fetch;
+  });
+
+  it('exits edit mode when Cancel is clicked after inline duplicate Edit', async () => {
+    render(
+      <Provider>
+        <LinkComposer
+          instance={instanceA}
+          existingLinks={[linkFromA]}
+          initialUrl={linkFromA.url}
+          onSaved={jest.fn()}
+          onOpenQr={jest.fn()}
+        />
+      </Provider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Edit')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByText('Edit'));
+
+    await waitFor(() => {
+      expect(screen.getByText('Save Changes')).toBeTruthy();
+      expect(screen.getByText('Cancel')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByText('Cancel'));
+
+    await waitFor(() => {
+      expect(screen.queryByText('Save Changes')).toBeNull();
+      expect(screen.getByText('Create & Copy')).toBeTruthy();
+    });
+  });
+
+  it('clears edit mode and prevents leaking link fields when instance changes', async () => {
+    const onCancelEdit = jest.fn();
+
+    const { rerender } = render(
+      <Provider>
+        <LinkComposer
+          instance={instanceA}
+          existingLinks={[linkFromA]}
+          initialUrl=''
+          editingLink={linkFromA}
+          onSaved={jest.fn()}
+          onCancelEdit={onCancelEdit}
+          onOpenQr={jest.fn()}
+        />
+      </Provider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Save Changes')).toBeTruthy();
+      const input = screen.getByPlaceholderText(
+        'https://example.com/long-url'
+      ) as HTMLInputElement;
+      expect(input.value).toBe(linkFromA.url);
+    });
+
+    // Simulate parent switching instance while editingLink briefly still points at old instance
+    rerender(
+      <Provider>
+        <LinkComposer
+          instance={instanceB}
+          existingLinks={[]}
+          initialUrl='https://new-tab.example.com'
+          editingLink={linkFromA}
+          onSaved={jest.fn()}
+          onCancelEdit={onCancelEdit}
+          onOpenQr={jest.fn()}
+        />
+      </Provider>
+    );
+
+    await waitFor(() => {
+      expect(onCancelEdit).toHaveBeenCalled();
+      expect(screen.queryByText('Save Changes')).toBeNull();
+      expect(screen.getByText('Create & Copy')).toBeTruthy();
+      const input = screen.getByPlaceholderText(
+        'https://example.com/long-url'
+      ) as HTMLInputElement;
+      expect(input.value).toBe('https://new-tab.example.com');
+    });
+  });
+});

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { useI18n } from '@src/i18n';
 import { SinkApiClient } from '@src/services/sink-api';
 import { getInstanceDomains, useAppState, useToast } from '@src/state/store';
@@ -90,6 +90,11 @@ export const LinksManager = ({
   const [importing, setImporting] = useState(false);
   const [importProgress, setImportProgress] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setEditingLink(null);
+    setComposerOpen(false);
+  }, [instance.id]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

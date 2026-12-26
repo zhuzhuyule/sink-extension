@@ -130,6 +130,10 @@ export const CompactWorkspace = ({ mode }: CompactWorkspaceProps) => {
   }, []);
 
   useEffect(() => {
+    setEditingLink(null);
+  }, [activeInstance?.id]);
+
+  useEffect(() => {
     if (activeInstance && client) {
       refreshLinksAndTags();
     }
@@ -308,6 +312,7 @@ export const CompactWorkspace = ({ mode }: CompactWorkspaceProps) => {
             {tab === 'shorten' &&
               (activeInstance ? (
                 <LinkComposer
+                  key={activeInstance.id}
                   instance={activeInstance}
                   existingLinks={activeLinks}
                   availableTags={tags}

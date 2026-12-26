@@ -247,7 +247,7 @@ export const QRStudioPanel = ({
 
   useEffect(() => {
     if (mode !== 'generate' || !canvasRef.current) return;
-    renderQrCanvas(canvasRef.current, effectiveContent, resolvedOpts);
+    void renderQrCanvas(canvasRef.current, effectiveContent, resolvedOpts);
   }, [mode, effectiveContent, resolvedOpts]);
 
   const fileSlug = (opts.captionTitle || tpl || 'sink-qr')
@@ -257,7 +257,7 @@ export const QRStudioPanel = ({
   const handleCopyPng = async () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    renderQrCanvas(canvas, effectiveContent, resolvedOpts);
+    await renderQrCanvas(canvas, effectiveContent, resolvedOpts);
     const blob = await new Promise<Blob | null>(resolve =>
       canvas.toBlob(b => resolve(b), 'image/png')
     );
@@ -268,10 +268,10 @@ export const QRStudioPanel = ({
     }
   };
 
-  const handleDownloadPng = () => {
+  const handleDownloadPng = async () => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    renderQrCanvas(canvas, effectiveContent, resolvedOpts);
+    await renderQrCanvas(canvas, effectiveContent, resolvedOpts);
     downloadDataUrl(canvas.toDataURL('image/png'), `${fileSlug}.png`);
   };
 

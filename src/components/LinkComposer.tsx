@@ -207,25 +207,8 @@ export const LinkComposer = ({
     setError(null);
   };
 
-  useEffect(() => {
-    if (editingLink) {
-      hydrateFromLink(editingLink);
-      return;
-    }
-    const instanceChanged = lastInstanceIdRef.current !== instance.id;
-    const key = `${instance.id}|${initialUrl}`;
-    if (initializedRef.current === key) return;
-    initializedRef.current = key;
-
-    const nextUrl = computeInitialUrl(initialUrl, autoCleanOnInit);
-    if (!instanceChanged && userEditedUrlRef.current) {
-      return;
-    }
-    lastInstanceIdRef.current = instance.id;
-    userEditedUrlRef.current = false;
-
+  const resetEditFields = () => {
     setTargetLink(null);
-    setUrl(nextUrl);
     setSlug('');
     setDomain(defaultDomain);
     setTags([]);
@@ -233,7 +216,6 @@ export const LinkComposer = ({
     setExpPreset('never');
     setExpCustom('');
     setPassword('');
-    setUtm(extractUtmParams(nextUrl));
     setOgTitle('');
     setOgDesc('');
     setOgImage('');
@@ -247,6 +229,53 @@ export const LinkComposer = ({
     setGeoRows([]);
     setSavedResult(null);
     setError(null);
+  };
+
+  const handleCancelEdit = () => {
+    const wasPropEdit = Boolean(editingLink);
+    userEditedUrlRef.current = false;
+    resetEditFields();
+    if (wasPropEdit) {
+      const nextUrl = computeInitialUrl(initialUrl, autoCleanOnInit);
+      initializedRef.current = `${instance.id}|${initialUrl}`;
+      setUrl(nextUrl);
+      setUtm(extractUtmParams(nextUrl));
+    }
+    onCancelEdit?.();
+  };
+
+  useEffect(() => {
+    const instanceChanged = lastInstanceIdRef.current !== instance.id;
+    if (instanceChanged) {
+      const nextUrl = computeInitialUrl(initialUrl, autoCleanOnInit);
+      lastInstanceIdRef.current = instance.id;
+      initializedRef.current = `${instance.id}|${initialUrl}`;
+      userEditedUrlRef.current = false;
+      resetEditFields();
+      setUrl(nextUrl);
+      setUtm(extractUtmParams(nextUrl));
+      onCancelEdit?.();
+      return;
+    }
+
+    if (editingLink) {
+      hydrateFromLink(editingLink);
+      return;
+    }
+
+    const key = `${instance.id}|${initialUrl}`;
+    if (initializedRef.current === key) return;
+    initializedRef.current = key;
+
+    const nextUrl = computeInitialUrl(initialUrl, autoCleanOnInit);
+    if (userEditedUrlRef.current) {
+      return;
+    }
+    userEditedUrlRef.current = false;
+
+    resetEditFields();
+    setUrl(nextUrl);
+    setUtm(extractUtmParams(nextUrl));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editingLink?.id, editingLink?.slug, instance.id, initialUrl]);
 
@@ -1337,10 +1366,10 @@ export const LinkComposer = ({
 
       {/* Submit Actions */}
       <div className='flex items-center gap-2 pt-0.5'>
-        {isEdit && onCancelEdit && (
+        {isEdit && (
           <button
             type='button'
-            onClick={onCancelEdit}
+            onClick={handleCancelEdit}
             className='sink-btn-secondary py-2'
           >
             {t('cancel')}

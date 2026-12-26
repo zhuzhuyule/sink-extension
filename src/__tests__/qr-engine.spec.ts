@@ -7,6 +7,7 @@ import {
   computeContrastRatio,
   decodeQrFromImageData,
   DEFAULT_QR_OPTIONS,
+  renderQrCanvas,
   renderQrSvg,
 } from '@src/util/qr-engine';
 
@@ -111,5 +112,74 @@ describe('qr-engine', () => {
     }
 
     expect(decodeQrFromImageData(rgba, dim, dim)).toBe(text);
+  });
+
+  it('awaits custom logo image load before resolving renderQrCanvas', async () => {
+    const drawImage = jest.fn();
+    const fillText = jest.fn();
+    const mockCtx = {
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      font: '',
+      textAlign: 'center',
+      textBaseline: 'middle',
+      clearRect: jest.fn(),
+      fillRect: jest.fn(),
+      beginPath: jest.fn(),
+      moveTo: jest.fn(),
+      lineTo: jest.fn(),
+      arc: jest.fn(),
+      arcTo: jest.fn(),
+      roundRect: jest.fn(),
+      closePath: jest.fn(),
+      clip: jest.fn(),
+      fill: jest.fn(),
+      stroke: jest.fn(),
+      save: jest.fn(),
+      restore: jest.fn(),
+      drawImage,
+      fillText,
+    };
+    const mockCanvas = {
+      width: 0,
+      height: 0,
+      getContext: jest.fn(() => mockCtx),
+    } as unknown as HTMLCanvasElement;
+
+    const origImage = globalThis.Image;
+    let triggerLoad: (() => void) | null = null;
+    class MockImage {
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_val: string) {
+        triggerLoad = () => this.onload?.();
+      }
+    }
+    globalThis.Image = MockImage as unknown as typeof Image;
+
+    try {
+      let resolved = false;
+      const renderPromise = renderQrCanvas(mockCanvas, 'https://sink.cool/logo', {
+        ...DEFAULT_QR_OPTIONS,
+        logoMode: 'custom',
+        logoDataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+      }).then(() => {
+        resolved = true;
+      });
+
+      await Promise.resolve();
+      expect(resolved).toBe(false);
+      expect(drawImage).not.toHaveBeenCalled();
+
+      expect(triggerLoad).not.toBeNull();
+      triggerLoad!();
+      await renderPromise;
+
+      expect(resolved).toBe(true);
+      expect(drawImage).toHaveBeenCalledTimes(1);
+    } finally {
+      globalThis.Image = origImage;
+    }
   });
 });

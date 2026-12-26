@@ -14,6 +14,11 @@ function getExtApi(): any | null {
   return null;
 }
 
+function isFirefoxBrowserNamespace(api: any): boolean {
+  const g = globalThis as AnyRecord;
+  return Boolean(g.browser && api === g.browser);
+}
+
 export function isExtensionContext(): boolean {
   return getExtApi() !== null;
 }
@@ -23,13 +28,23 @@ export async function storageGet<T = AnyRecord>(
 ): Promise<Partial<T>> {
   const api = getExtApi();
   if (api?.storage?.local) {
+    if (isFirefoxBrowserNamespace(api)) {
+      try {
+        const items = await api.storage.local.get(keys);
+        return (items || {}) as Partial<T>;
+      } catch {
+        return {};
+      }
+    }
     return new Promise(resolve => {
       try {
         const result = api.storage.local.get(keys, (items: AnyRecord) => {
           resolve((items || {}) as Partial<T>);
         });
         if (result && typeof result.then === 'function') {
-          result.then((items: AnyRecord) => resolve((items || {}) as Partial<T>));
+          result
+            .then((items: AnyRecord) => resolve((items || {}) as Partial<T>))
+            .catch(() => resolve({}));
         }
       } catch {
         resolve({});
@@ -49,11 +64,19 @@ export async function storageGet<T = AnyRecord>(
 export async function storageSet(items: AnyRecord): Promise<void> {
   const api = getExtApi();
   if (api?.storage?.local) {
+    if (isFirefoxBrowserNamespace(api)) {
+      try {
+        await api.storage.local.set(items);
+      } catch {
+        // ignore storage errors
+      }
+      return;
+    }
     return new Promise(resolve => {
       try {
         const result = api.storage.local.set(items, () => resolve());
         if (result && typeof result.then === 'function') {
-          result.then(() => resolve());
+          result.then(() => resolve()).catch(() => resolve());
         }
       } catch {
         resolve();
@@ -71,11 +94,19 @@ export async function storageSet(items: AnyRecord): Promise<void> {
 export async function storageRemove(keys: string | string[]): Promise<void> {
   const api = getExtApi();
   if (api?.storage?.local) {
+    if (isFirefoxBrowserNamespace(api)) {
+      try {
+        await api.storage.local.remove(keys);
+      } catch {
+        // ignore storage errors
+      }
+      return;
+    }
     return new Promise(resolve => {
       try {
         const result = api.storage.local.remove(keys, () => resolve());
         if (result && typeof result.then === 'function') {
-          result.then(() => resolve());
+          result.then(() => resolve()).catch(() => resolve());
         }
       } catch {
         resolve();
@@ -125,6 +156,14 @@ export interface BrowserTab {
 export async function queryTabs(queryInfo: AnyRecord): Promise<BrowserTab[]> {
   const api = getExtApi();
   if (!api?.tabs?.query) return [];
+  if (isFirefoxBrowserNamespace(api)) {
+    try {
+      const tabs = await api.tabs.query(queryInfo);
+      return Array.isArray(tabs) ? tabs : [];
+    } catch {
+      return [];
+    }
+  }
   return new Promise(resolve => {
     try {
       const result = api.tabs.query(queryInfo, (tabs: BrowserTab[]) => {
@@ -163,6 +202,13 @@ export async function hasOriginPermission(rawUrl: string): Promise<boolean> {
   if (!api?.permissions?.contains) return true;
   const pattern = getOriginPattern(rawUrl);
   if (!pattern) return false;
+  if (isFirefoxBrowserNamespace(api)) {
+    try {
+      return Boolean(await api.permissions.contains({ origins: [pattern] }));
+    } catch {
+      return false;
+    }
+  }
   return new Promise(resolve => {
     try {
       const result = api.permissions.contains(
@@ -185,6 +231,13 @@ export async function requestOriginPermission(rawUrl: string): Promise<boolean> 
   if (!api?.permissions?.request) return true;
   const pattern = getOriginPattern(rawUrl);
   if (!pattern) return false;
+  if (isFirefoxBrowserNamespace(api)) {
+    try {
+      return Boolean(await api.permissions.request({ origins: [pattern] }));
+    } catch {
+      return false;
+    }
+  }
   return new Promise(resolve => {
     try {
       const result = api.permissions.request(

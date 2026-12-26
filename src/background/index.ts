@@ -25,6 +25,9 @@ import {
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const ext = (globalThis as any).browser ?? (globalThis as any).chrome;
+const isBrowserNamespace = Boolean(
+  (globalThis as any).browser && ext === (globalThis as any).browser
+);
 
 const MENU_IDS = {
   SHORTEN_PAGE: 'sink-shorten-page',
@@ -39,14 +42,22 @@ async function rebuildContextMenus() {
   const state = await loadAppState();
   const locale = resolveLocale(state.preferences.locale);
 
-  await new Promise<void>(resolve => {
+  if (isBrowserNamespace) {
     try {
-      const r = ext.contextMenus.removeAll(() => resolve());
-      if (r && typeof r.then === 'function') r.then(() => resolve()).catch(() => resolve());
+      await ext.contextMenus.removeAll();
     } catch {
-      resolve();
+      // ignore menu teardown errors
     }
-  });
+  } else {
+    await new Promise<void>(resolve => {
+      try {
+        const r = ext.contextMenus.removeAll(() => resolve());
+        if (r && typeof r.then === 'function') r.then(() => resolve()).catch(() => resolve());
+      } catch {
+        resolve();
+      }
+    });
+  }
 
   const items: { id: string; title: string; contexts: string[] }[] = [
     {

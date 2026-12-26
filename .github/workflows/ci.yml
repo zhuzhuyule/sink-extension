@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - master
+  push:
+    branches:
+      - master
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --no-frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Run tests
+        run: pnpm test
+
+      - name: Build Chrome and Firefox extensions
+        run: pnpm build:all
+
+      - name: Verify generated manifests and assets
+        run: |
+          node -e "
+          const fs = require('fs');
+          const path = require('path');
+          function verify(dir, target) {
+            const m = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
+            const files = [
+              m.action.default_popup,
+              m.options_ui.page,
+              ...Object.values(m.icons),
+              '_locales/en/messages.json',
+              '_locales/zh_CN/messages.json',
+            ];
+            if (target === 'chrome') {
+              files.push(m.background.service_worker, m.side_panel.default_path);
+            } else {
+              files.push(...m.background.scripts, m.sidebar_action.default_panel);
+            }
+            for (const f of files) {
+              if (!fs.existsSync(path.join(dir, f))) throw new Error('Missing ' + f + ' in ' + dir);
+            }
+            console.log(target + ': OK (' + files.length + ' files)');
+          }
+          verify('sink-tool', 'chrome');
+          verify('sink-tool-firefox', 'firefox');
+          if (fs.existsSync('public/manifest.json')) throw new Error('Stray public/manifest.json');
+          "
