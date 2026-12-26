@@ -1,43 +1,80 @@
 import packageJson from '../package.json';
 import { ManifestType } from '@src/manifest-type';
 
-const manifest: ManifestType = {
-  manifest_version: 3,
-  name: 'Sink Tool',
-  version: packageJson.version,
-  description: packageJson.description,
-  options_page: 'src/options/index.html',
-  background: { service_worker: 'src/background/index.js' },
-  action: {
-    default_popup: 'src/popup/index.html',
-    default_icon: 'icon32.png',
-  },
-  permissions: ['storage', 'tabs', 'contextMenus'],
-  icons: {
-    '16': 'icon16.png',
-    '32': 'icon32.png',
-    '48': 'icon48.png',
-    '128': 'icon128.png',
-    '256': 'icon256.png',
-  },
-  content_scripts: [
-    {
-      matches: ['http://*/*', 'https://*/*', '<all_urls>'],
-      js: ['src/content/index.js'],
-    },
-  ],
-  web_accessible_resources: [
-    {
-      resources: [
-        'icon16.png',
-        'icon32.png',
-        'icon48.png',
-        'icon128.png',
-        'icon256.png',
-      ],
-      matches: [],
-    },
-  ],
-};
+export type BrowserTarget = 'chrome' | 'firefox';
 
-export default manifest;
+export function createManifest(target: BrowserTarget = 'chrome'): ManifestType {
+  const common: ManifestType = {
+    manifest_version: 3,
+    name: '__MSG_extName__',
+    version: packageJson.version,
+    description: '__MSG_extDescription__',
+    default_locale: 'en',
+    options_ui: {
+      page: 'src/options/index.html',
+      open_in_tab: true,
+    },
+    action: {
+      default_popup: 'src/popup/index.html',
+      default_icon: 'icon32.png',
+    },
+    icons: {
+      '16': 'icon16.png',
+      '32': 'icon32.png',
+      '48': 'icon48.png',
+      '128': 'icon128.png',
+      '256': 'icon256.png',
+    },
+    optional_host_permissions: ['http://*/*', 'https://*/*'],
+    commands: {
+      'quick-shorten': {
+        suggested_key: {
+          default: 'Alt+Shift+S',
+        },
+        description: '__MSG_cmdQuickShorten__',
+      },
+    },
+  };
+
+  if (target === 'firefox') {
+    return {
+      ...common,
+      permissions: ['storage', 'tabs', 'contextMenus', 'notifications'],
+      background: {
+        scripts: ['src/background/index.js'],
+        type: 'module',
+      },
+      sidebar_action: {
+        default_panel: 'src/sidepanel/index.html',
+        default_title: '__MSG_extName__',
+        default_icon: 'icon32.png',
+      },
+      browser_specific_settings: {
+        gecko: {
+          id: 'sink-extension@zhuzhuyule.github.io',
+          strict_min_version: '115.0',
+        },
+      },
+    };
+  }
+
+  return {
+    ...common,
+    permissions: [
+      'storage',
+      'tabs',
+      'contextMenus',
+      'sidePanel',
+      'notifications',
+    ],
+    background: {
+      service_worker: 'src/background/index.js',
+      type: 'module',
+    },
+    side_panel: {
+      default_path: 'src/sidepanel/index.html',
+    },
+  };
+}
+
+export default createManifest('chrome');

@@ -1,13 +1,8 @@
 import { atom } from 'jotai';
+import type { SinkLink } from '@src/types/sink';
 
 export const optionLoginModalAtom = atom(false);
 
-export interface ILink {
-  id: string;
-  url: string;
-  slug: string;
-  createdAt: number;
-  updatedAt: number;
-}
+export type ILink = SinkLink;
 
-export const linksAtom = atom<ILink[]>();
+export const linksAtom = atom<ILink[] | undefined>(undefined);

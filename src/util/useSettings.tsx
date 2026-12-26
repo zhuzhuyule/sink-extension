@@ -1,28 +1,29 @@
-import { SETTING } from '@src/constant';
-import { useState, useLayoutEffect } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
+import { useAppState } from '@src/state/store';
 
 export const useSettings = () => {
-  const [instanceUrl, setInstanceUrl] = useState('');
-  const [password, setPassword] = useState('');
+  const { activeInstance, saveInstance } = useAppState();
+  const [instanceUrl, setInstanceUrl] = useState(activeInstance?.url || '');
+  const [password, setPassword] = useState(activeInstance?.token || '');
 
-  useLayoutEffect(() => {
-    chrome.storage.local.get([SETTING.KEY]).then(item => {
-      setInstanceUrl(item[SETTING.KEY][SETTING.INSTANCE_URL]);
-      setPassword(item[SETTING.KEY][SETTING.PASSWORD]);
-    });
-  }, []);
+  useEffect(() => {
+    setInstanceUrl(activeInstance?.url || '');
+    setPassword(activeInstance?.token || '');
+  }, [activeInstance?.id, activeInstance?.url, activeInstance?.token]);
 
   return {
     instanceUrl,
     setInstanceUrl,
     password,
     setPassword,
-    updateStorage: () =>
-      chrome.storage.local.set({
-        [SETTING.KEY]: {
-          [SETTING.INSTANCE_URL]: instanceUrl,
-          [SETTING.PASSWORD]: password,
-        },
-      }),
+    updateStorage: async () => {
+      if (!instanceUrl || !password) return;
+      await saveInstance({
+        id: activeInstance?.id,
+        name: activeInstance?.name || '',
+        url: instanceUrl,
+        token: password,
+      });
+    },
   };
 };

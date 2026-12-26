@@ -1,11 +1,9 @@
 import { useMemo } from 'preact/hooks';
+import { getFaviconCandidates } from './url';
 
 export const useAvatar = (url: string) => {
-  return url
-    ? useMemo(
-        () =>
-          `https://unavatar.io/${new URL(url).host}?fallback=https://sink.cool/sink.png`,
-        [url]
-      )
-    : '';
+  return useMemo(() => {
+    const candidates = getFaviconCandidates(url);
+    return candidates[0] || '';
+  }, [url]);
 };

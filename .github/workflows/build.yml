@@ -10,6 +10,9 @@ on:
         description: 'Tag to release'
         required: true
 
+permissions:
+  contents: write
+
 jobs:
   build-and-release:
     runs-on: ubuntu-latest
@@ -18,62 +21,54 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Install pnpm
-        uses: pnpm/action-setup@v2
-        with:
-          version: 9
-          run_install: false
+        uses: pnpm/action-setup@v4
 
-      - name: Get pnpm store directory
-        shell: bash
-        run: |
-          echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
-          echo "Release ${{ github.ref }}"
-
-      - uses: actions/cache@v3
-        name: Setup pnpm cache
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
-          path: ${{ env.STORE_PATH }}
-          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
-          restore-keys: |
-            ${{ runner.os }}-pnpm-store-
+          node-version: 22
+          cache: pnpm
 
       - name: Install dependencies
-        run: pnpm install
+        run: pnpm install --no-frozen-lockfile
 
-      - name: Build project
-        run: pnpm build
+      - name: Typecheck
+        run: pnpm typecheck
 
-      - name: Zip sink-tool folder
-        run: zip -r sink-tool.zip sink-tool
+      - name: Run tests
+        run: pnpm test
+
+      - name: Build Chrome and Firefox extensions
+        run: pnpm build:all
+
+      - name: Package release archives
+        run: |
+          (cd sink-tool && zip -r ../sink-tool.zip .)
+          cp sink-tool.zip sink-tool-chrome.zip
+          (cd sink-tool-firefox && zip -r ../sink-tool-firefox.zip .)
 
       - name: Generate Release Notes
-        id: release_notes
         run: |
-          # 从最近的changelog条目中提取发布说明
-          RELEASE_NOTES=$(awk '/^# [0-9]+\.[0-9]+\.[0-9]+/,/(^# [0-9]+\.[0-9]+\.[0-9]+|$)/' CHANGELOG.md | head -n -1)
-          # 将release notes保存到文件
-          echo "$RELEASE_NOTES" > release_notes.md
-          echo "::set-output name=notes_path::release_notes.md"
+          awk '
+            /^# [0-9]+\.[0-9]+\.[0-9]+/ {
+              if (found) exit;
+              found=1;
+            }
+            found { print }
+          ' CHANGELOG.md > release_notes.md
+          if [ ! -s release_notes.md ]; then
+            echo "Release ${{ github.event.inputs.tag || github.ref_name }}" > release_notes.md
+          fi
 
-      - name: Create Release
-        id: create_release
-        uses: actions/create-release@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref }}
-          release_name: Release ${{ github.ref }}
-          body: Release ${{ github.ref }}
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          name: Release ${{ github.event.inputs.tag || github.ref_name }}
+          body_path: release_notes.md
+          files: |
+            sink-tool.zip
+            sink-tool-chrome.zip
+            sink-tool-firefox.zip
           draft: false
           prerelease: false
-
-      - name: Upload Release Asset
-        id: upload-release-asset
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ steps.create_release.outputs.upload_url }}
-          asset_path: ./sink-tool.zip
-          asset_name: sink-tool.zip
-          asset_content_type: application/zip

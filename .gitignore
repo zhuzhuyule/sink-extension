@@ -6,6 +6,8 @@
 
 # build
 /sink-tool
+/sink-tool-firefox
+/*.zip
 sink-tool.pem
 
 # etc
