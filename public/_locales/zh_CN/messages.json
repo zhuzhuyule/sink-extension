@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "Sink 短链工具",
+    "description": "扩展显示名称"
+  },
+  "extDescription": {
+    "message": "为自部署 Sink 服务提供快速缩短链接、管理短链、批量缩短标签页、访问分析与二维码工作室功能。",
+    "description": "扩展描述"
+  },
+  "cmdQuickShorten": {
+    "message": "快速缩短并复制当前标签页链接",
+    "description": "快速缩短快捷键说明"
+  }
+}

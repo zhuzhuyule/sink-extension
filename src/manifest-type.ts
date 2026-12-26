@@ -16,7 +16,32 @@ export interface ManifestType {
         service_worker: string;
         type?: 'module';
       }
+    | {
+        scripts: string[];
+        type?: 'module';
+      }
     | undefined;
+  browser_specific_settings?:
+    | {
+        gecko?: {
+          id: string;
+          strict_min_version?: string;
+        };
+      }
+    | undefined;
+  side_panel?:
+    | {
+        default_path: string;
+      }
+    | undefined;
+  sidebar_action?:
+    | {
+        default_panel: string;
+        default_title?: string;
+        default_icon?: string | chrome.runtime.ManifestIcons;
+      }
+    | undefined;
+  optional_host_permissions?: string[] | undefined;
   chrome_settings_overrides?:
     | {
         homepage?: string | undefined;

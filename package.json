@@ -1,6 +1,6 @@
 {
   "name": "sink-extension",
-  "version": "0.0.5",
+  "version": "2.1.0",
   "description": "Chrome extension for your Sink.",
   "license": "MIT",
   "repository": {
@@ -8,8 +8,12 @@
     "url": "https://github.com/zhuzhuyule/sink-extension.git"
   },
   "scripts": {
-    "build": "vite build",
+    "build": "pnpm build:chrome",
+    "build:chrome": "TARGET=chrome vite build",
+    "build:firefox": "TARGET=firefox vite build",
+    "build:all": "pnpm build:chrome && pnpm build:firefox",
     "dev": "nodemon",
+    "typecheck": "tsc --noEmit",
     "test": "jest",
     "test:cov": "jest --coverage",
     "format": "prettier src/ scripts/ --write",
@@ -24,6 +28,7 @@
     "@babel/plugin-proposal-class-properties": "^7.18.6",
     "@babel/plugin-transform-react-jsx": "^7.25.2",
     "@babel/preset-env": "^7.25.3",
+    "@babel/preset-typescript": "^7.25.0",
     "@preact/preset-vite": "^2.9.0",
     "@testing-library/jest-dom": "^6.4.8",
     "@testing-library/preact": "^3.2.4",
@@ -95,6 +100,7 @@
   },
   "dependencies": {
     "jotai": "^2.9.3",
+    "jsqr": "^1.4.0",
     "qrcode": "^1.5.4"
   }
 }
