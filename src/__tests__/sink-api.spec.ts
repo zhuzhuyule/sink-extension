@@ -1,4 +1,8 @@
-import { SinkApiClient, SinkApiError } from '@src/services/sink-api';
+import {
+  fillTrendViewsSeries,
+  SinkApiClient,
+  SinkApiError,
+} from '@src/services/sink-api';
 
 function makeResponse(
   body: unknown,
@@ -130,5 +134,61 @@ describe('SinkApiClient', () => {
       expect(err).toBeInstanceOf(SinkApiError);
       expect((err as SinkApiError).code).toBe('conflict');
     }
+  });
+
+  it('strips __SINK_MASKED__ password on editLink and sends empty string when explicitly clearing', async () => {
+    const mockFetch = jest.fn(async () =>
+      makeResponse({
+        link: {
+          id: 'id-1',
+          slug: 'secret',
+          url: 'https://example.com',
+          createdAt: 1000,
+          updatedAt: 1000,
+        },
+      })
+    );
+    const client = new SinkApiClient(
+      { url: 'https://s.example.com', token: 'tok' },
+      mockFetch as unknown as typeof fetch
+    );
+
+    await client.editLink({
+      url: 'https://example.com',
+      slug: 'secret',
+      password: '__SINK_MASKED__•••abc',
+    });
+    const [, firstInit] = mockFetch.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(firstInit.body))).not.toHaveProperty('password');
+
+    await client.editLink({
+      url: 'https://example.com',
+      slug: 'secret',
+      password: '',
+    });
+    const [, secondInit] = mockFetch.mock.calls[1] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(secondInit.body))).toHaveProperty('password', '');
+  });
+
+  it('zero-fills missing calendar day buckets in fillTrendViewsSeries', () => {
+    const startAt = Math.floor(Date.UTC(2026, 11, 20, 0, 0, 0) / 1000);
+    const endAt = Math.floor(Date.UTC(2026, 11, 23, 0, 0, 0) / 1000);
+    const filled = fillTrendViewsSeries(
+      [
+        { time: '2026-12-20', visits: 12, visitors: 5 },
+        { time: '2026-12-23', visits: 8, visitors: 4 },
+      ],
+      'day',
+      startAt,
+      endAt,
+      'UTC'
+    );
+
+    expect(filled).toEqual([
+      { time: '2026-12-20', visits: 12, visitors: 5 },
+      { time: '2026-12-21', visits: 0, visitors: 0 },
+      { time: '2026-12-22', visits: 0, visitors: 0 },
+      { time: '2026-12-23', visits: 8, visitors: 4 },
+    ]);
   });
 });

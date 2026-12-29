@@ -6,7 +6,13 @@ import type {
   SinkInstance,
   SinkLink,
 } from '@src/types/sink';
-import { isExtensionContext, storageGet, storageSet } from '@src/util/browser';
+import {
+  getOriginPattern,
+  isExtensionContext,
+  revokeOriginPermission,
+  storageGet,
+  storageSet,
+} from '@src/util/browser';
 import { getDisplayHost, normalizeInstanceUrl } from '@src/util/url';
 
 export const DEFAULT_PREFERENCES: ExtensionPreferences = {
@@ -263,6 +269,7 @@ export async function upsertInstance(
 
 export async function removeInstance(instanceId: string): Promise<AppStorageState> {
   const state = await loadAppState();
+  const removed = state.instances.find(item => item.id === instanceId);
   const instances = state.instances.filter(item => item.id !== instanceId);
   const linksCache = { ...state.linksCache };
   delete linksCache[instanceId];
@@ -272,12 +279,24 @@ export async function removeInstance(instanceId: string): Promise<AppStorageStat
       ? instances[0]?.id ?? null
       : state.activeInstanceId;
 
-  return saveAppState({
+  const saved = await saveAppState({
     ...state,
     instances,
     activeInstanceId: nextActive,
     linksCache,
   });
+
+  if (removed) {
+    const removedOrigin = getOriginPattern(removed.url);
+    const stillUsed =
+      Boolean(removedOrigin) &&
+      instances.some(item => getOriginPattern(item.url) === removedOrigin);
+    if (removedOrigin && !stillUsed) {
+      void revokeOriginPermission(removed.url);
+    }
+  }
+
+  return saved;
 }
 
 export async function setActiveInstanceId(instanceId: string): Promise<AppStorageState> {

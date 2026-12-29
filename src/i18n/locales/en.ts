@@ -490,6 +490,15 @@ export const en = {
   prefAutoShowInlineQr: 'Show QR code automatically on Shorten tab',
   statsClearFilter: 'Back to all',
   statsDrillHint: 'Click to inspect distribution & target URL',
+
+  // v2.1.2 Compatibility & UX polish
+  usePageTitle: 'Use page title',
+  passwordKeepPlaceholder: 'Leave empty to keep existing password',
+  passwordClearedHint: 'Password will be removed on save',
+  clearPasswordBtn: 'Remove',
+  keepPasswordBtn: 'Keep',
+  errSlugReserved: 'This slug is reserved by Sink system routes.',
+  errUrlTooLong: 'Destination URL exceeds maximum length ({max} chars).',
 } as const;
 
 export type TranslationKey = keyof typeof en;

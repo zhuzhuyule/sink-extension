@@ -352,7 +352,7 @@ function makeInitScript({ state, mode, links, views, heatmap, metrics }) {
       runtime: {
         getManifest: () => ({
           manifest_version: 3,
-          version: '2.1.1',
+          version: '2.1.2',
           permissions: ['storage', 'activeTab', 'scripting', 'contextMenus', 'sidePanel', 'notifications'],
           optional_host_permissions: ['http://*/*', 'https://*/*'],
         }),

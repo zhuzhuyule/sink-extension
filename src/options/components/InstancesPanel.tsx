@@ -94,6 +94,10 @@ export const InstancesModal = ({
           isAdmin: probe.verify?.isAdmin ?? inst.isAdmin,
           linkProxyEnabled:
             probe.config?.linkProxyEnabled ?? inst.linkProxyEnabled,
+          maxUrlLength: probe.config?.maxUrlLength ?? inst.maxUrlLength,
+          disableOg: probe.verify?.disableOg ?? inst.disableOg,
+          redirectWithQuery:
+            probe.verify?.redirectWithQuery ?? inst.redirectWithQuery,
           legacyMode: probe.legacyMode,
           lastVerifiedAt: Math.floor(Date.now() / 1000),
         },

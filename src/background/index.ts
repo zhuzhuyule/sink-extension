@@ -26,6 +26,7 @@ import {
   formatShortLinkCopy,
   getDisplayHost,
   isHttpUrl,
+  normalizeComparableUrl,
 } from '@src/util/url';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -242,13 +243,24 @@ async function quickShortenUrl(rawUrl: string, title?: string, tabId?: number) {
   const cached = state.linksCache[activeInstance.id] || [];
 
   try {
-    let existing = cached.find(l => l.url === targetUrl) || null;
+    const comparableTarget = normalizeComparableUrl(targetUrl);
+    let existing =
+      cached.find(l => normalizeComparableUrl(l.url) === comparableTarget) || null;
     if (!existing) {
       const remoteHits = await client.findLinksByUrl(targetUrl, cached);
       existing = remoteHits[0] || null;
     }
 
-    const link = existing ?? (await client.createLink({ url: targetUrl }));
+    const defaultDomain =
+      state.preferences.defaultDomainByInstance[activeInstance.id] || undefined;
+    const link =
+      existing ??
+      (await client.createLink({
+        url: targetUrl,
+        domain: defaultDomain,
+        disableOg: activeInstance.disableOg,
+        redirectWithQuery: activeInstance.redirectWithQuery,
+      }));
     const shortUrl = buildShortUrl(activeInstance.url, link.slug, link.domain);
     const copyText = formatShortLinkCopy(
       shortUrl,
@@ -352,6 +364,11 @@ if (ext?.contextMenus?.onClicked?.addListener) {
 
 if (ext?.commands?.onCommand?.addListener) {
   ext.commands.onCommand.addListener(async (command: string) => {
+    if (command === 'open-sidepanel') {
+      const activeTab = await getActiveTab();
+      await openSidePanel(activeTab?.windowId);
+      return;
+    }
     if (command === 'quick-shorten') {
       const activeTab = await getActiveTab();
       if (activeTab?.url) {
@@ -495,6 +512,9 @@ function startDashboardLoginWatcher(payload: {
           userEmail: verified.verify?.userEmail,
           isAdmin: verified.verify?.isAdmin,
           linkProxyEnabled: verified.config?.linkProxyEnabled,
+          maxUrlLength: verified.config?.maxUrlLength,
+          disableOg: verified.verify?.disableOg,
+          redirectWithQuery: verified.verify?.redirectWithQuery,
           legacyMode: verified.legacyMode,
           lastVerifiedAt: Math.floor(Date.now() / 1000),
         },

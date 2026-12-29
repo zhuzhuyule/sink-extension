@@ -10,5 +10,9 @@
   "cmdQuickShorten": {
     "message": "快速缩短并复制当前标签页链接",
     "description": "快速缩短快捷键说明"
+  },
+  "cmdOpenSidePanel": {
+    "message": "打开 Sink 侧边栏",
+    "description": "打开侧边栏快捷键说明"
   }
 }

@@ -1,4 +1,4 @@
-# Chrome Web Store & Firefox AMO 提审填表清单 (v2.1.1)
+# Chrome Web Store & Firefox AMO 提审填表清单 (v2.1.2)
 
 本文档提供 **Chrome Web Store** 与 **Firefox Add-ons (AMO)** 提审时可直接复制使用的单一用途说明、权限合理性说明、隐私合规勾选项与源码复现构建指令。
 
@@ -8,9 +8,9 @@
 
 | 目标商店 | 上传文件 | 说明 |
 | :--- | :--- | :--- |
-| **Chrome Web Store** | `releases/sink-extension-chrome-v2.1.1.zip` | Chrome / Edge / Arc MV3 正式包 |
-| **Firefox Add-ons (AMO)** | `releases/sink-extension-firefox-v2.1.1.zip` | Firefox 115+ MV3 正式包（含 `gecko.id`） |
-| **Firefox AMO 源码包** | `releases/sink-extension-source-v2.1.1.zip` | AMO 对 Vite 打包扩展要求提交的洁净源码包 |
+| **Chrome Web Store** | `releases/sink-extension-chrome-v2.1.2.zip` | Chrome / Edge / Arc MV3 正式包 |
+| **Firefox Add-ons (AMO)** | `releases/sink-extension-firefox-v2.1.2.zip` | Firefox 115+ MV3 正式包（含 `gecko.id`） |
+| **Firefox AMO 源码包** | `releases/sink-extension-source-v2.1.2.zip` | AMO 对 Vite 打包扩展要求提交的洁净源码包 |
 
 ---
 
@@ -53,7 +53,7 @@
 > **直接复制到 AMO "Notes for Reviewers"：**
 >
 > Build environment: Node.js 22+, pnpm 9.1.1 (macOS / Linux).
-> To reproduce the exact Firefox MV3 bundle from `sink-extension-source-v2.1.1.zip`:
+> To reproduce the exact Firefox MV3 bundle from `sink-extension-source-v2.1.2.zip`:
 > ```bash
 > pnpm install --frozen-lockfile
 > pnpm build:firefox

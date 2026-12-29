@@ -166,4 +166,72 @@ describe('LinkComposer edit state regression tests', () => {
       expect(urlInput.value).toBe('https://current-tab.example.com');
     });
   });
+
+  it('hides __SINK_MASKED__ password raw value, blocks reserved slugs, and supports Use page title', async () => {
+    const maskedLink: SinkLink = {
+      ...linkFromA,
+      id: 'id-masked',
+      slug: 'vault',
+      password: '__SINK_MASKED__•••xyz',
+    };
+
+    const { unmount } = render(
+      <Provider>
+        <LinkComposer
+          instance={instanceA}
+          existingLinks={[maskedLink]}
+          editingLink={maskedLink}
+          compact={false}
+          onSaved={jest.fn()}
+          onOpenQr={jest.fn()}
+        />
+      </Provider>
+    );
+
+    // Masked password must NOT populate raw __SINK_MASKED__ string into the input
+    const pwdInput = screen.getByPlaceholderText(
+      /Leave empty to keep existing password/i
+    ) as HTMLInputElement;
+    expect(pwdInput.value).toBe('');
+    expect(pwdInput.placeholder).toContain('•••xyz');
+    expect(screen.getByText('Remove')).toBeTruthy();
+    unmount();
+
+    // Create mode: reserved slug validation + Use page title shortcut
+    render(
+      <Provider>
+        <LinkComposer
+          instance={instanceA}
+          existingLinks={[]}
+          initialUrl='https://docs.example.com/guide'
+          initialTitle='Sink Getting Started Guide'
+          compact={false}
+          onSaved={jest.fn()}
+          onOpenQr={jest.fn()}
+        />
+      </Provider>
+    );
+
+    // Open Tags & Note section and click Use page title
+    fireEvent.click(screen.getByText('Tags & Note'));
+    const useTitleBtn = screen.getByText('Use page title');
+    fireEvent.click(useTitleBtn);
+    const noteArea = screen.getByPlaceholderText(
+      'Optional note to remember this link'
+    ) as HTMLTextAreaElement;
+    expect(noteArea.value).toBe('Sink Getting Started Guide');
+
+    // Attempt reserved slug 'dashboard'
+    const slugInput = screen.getByPlaceholderText(
+      'Leave empty to auto-generate'
+    ) as HTMLInputElement;
+    fireEvent.input(slugInput, { target: { value: 'dashboard' } });
+    fireEvent.click(screen.getByText('Create & Copy'));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText('This slug is reserved by Sink system routes.')
+      ).toBeTruthy();
+    });
+  });
 });

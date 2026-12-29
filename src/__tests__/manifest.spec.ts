@@ -18,6 +18,7 @@ describe('MV3 manifests', () => {
     expect(m.host_permissions).toBeUndefined();
     expect(m.optional_host_permissions).toEqual(['http://*/*', 'https://*/*']);
     expect(m.default_locale).toBe('en');
+    expect(m.commands?.['open-sidepanel']?.suggested_key?.default).toBe('Alt+Shift+L');
   });
 
   it('generates valid Firefox MV3 manifest with scripts and gecko ID', () => {
@@ -32,6 +33,10 @@ describe('MV3 manifests', () => {
     expect(m.browser_specific_settings?.gecko?.id).toBe(
       'sink-extension@zhuzhuyule.github.io'
     );
+    expect(
+      m.browser_specific_settings?.gecko?.data_collection_permissions?.required
+    ).toEqual(['none']);
+    expect(m.commands?.['open-sidepanel']?.suggested_key?.default).toBe('Alt+Shift+L');
     expect(m.permissions).not.toContain('sidePanel');
     expect(m.permissions).not.toContain('tabs');
     expect(m.permissions).toContain('activeTab');

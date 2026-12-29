@@ -69,7 +69,7 @@ export const SupportDeveloperCard = ({
                 {t('sponsorPanelTitle')}
               </h2>
               <span className='rounded-full border border-zinc-200 bg-zinc-50 px-2 py-0.5 font-mono text-[10px] font-medium text-zinc-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400'>
-                v2.1.1 · MIT
+                v2.1.2 · MIT
               </span>
             </div>
             <p className='mt-1 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400'>

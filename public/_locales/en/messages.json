@@ -10,5 +10,9 @@
   "cmdQuickShorten": {
     "message": "Quick shorten and copy current tab URL",
     "description": "Keyboard shortcut description for quick shorten"
+  },
+  "cmdOpenSidePanel": {
+    "message": "Open Sink Side Panel",
+    "description": "Keyboard shortcut description for opening side panel"
   }
 }

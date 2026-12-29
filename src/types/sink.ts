@@ -169,6 +169,9 @@ export interface SinkInstance {
   userEmail?: string;
   isAdmin?: boolean;
   linkProxyEnabled?: boolean;
+  maxUrlLength?: number;
+  disableOg?: boolean;
+  redirectWithQuery?: boolean;
   lastVerifiedAt?: number;
   legacyMode?: boolean;
 }

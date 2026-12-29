@@ -21,7 +21,11 @@ import type {
   ViewDataPoint,
 } from '@src/types/sink';
 import { isExtensionContext, sendRuntimeMessage } from '@src/util/browser';
-import { normalizeInstanceUrl, sanitizeSiteToken } from '@src/util/url';
+import {
+  isMaskedLinkPassword,
+  normalizeInstanceUrl,
+  sanitizeSiteToken,
+} from '@src/util/url';
 
 export type SinkApiErrorCode =
   | 'unauthorized'
@@ -212,6 +216,125 @@ export function getClientTimeZone(): string {
   }
 }
 
+function formatDateBucketParts(
+  ms: number,
+  timeZone: string
+): { y: string; m: string; d: string; h: string } {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(new Date(ms));
+    const map: Record<string, string> = {};
+    for (const p of parts) {
+      if (p.type !== 'literal') map[p.type] = p.value;
+    }
+    const hour = map.hour === '24' ? '00' : map.hour || '00';
+    return {
+      y: map.year || '1970',
+      m: map.month || '01',
+      d: map.day || '01',
+      h: hour,
+    };
+  } catch {
+    const dt = new Date(ms);
+    return {
+      y: String(dt.getUTCFullYear()),
+      m: String(dt.getUTCMonth() + 1).padStart(2, '0'),
+      d: String(dt.getUTCDate()).padStart(2, '0'),
+      h: String(dt.getUTCHours()).padStart(2, '0'),
+    };
+  }
+}
+
+/**
+ * Expands sparse `/api/stats/views` buckets into a contiguous calendar/hourly series
+ * so zero-visit days or hours render accurately as 0 instead of misleading straight lines.
+ */
+export function fillTrendViewsSeries(
+  rows: ViewDataPoint[],
+  unit: StatsBucket,
+  startAt: number,
+  endAt: number,
+  timeZone?: string
+): ViewDataPoint[] {
+  if (
+    rows.length === 0 ||
+    unit === 'minute' ||
+    !Number.isFinite(startAt) ||
+    !Number.isFinite(endAt) ||
+    endAt <= startAt
+  ) {
+    return rows;
+  }
+
+  const tz = timeZone || getClientTimeZone();
+  const sample = rows[0].time.trim();
+  const isDay = unit === 'day';
+
+  // Only fill standard ISO-like YYYY-MM-DD / YYYY-MM-DD HH buckets
+  if (!/^\d{4}-\d{2}-\d{2}/.test(sample)) {
+    return rows;
+  }
+
+  const usesT = sample.length >= 11 && sample[10] === 'T';
+  const hasColonMin = !isDay && /:\d{2}/.test(sample.slice(10));
+
+  const lookup = new Map<string, { visits: number; visitors: number }>();
+  for (const row of rows) {
+    const clean = row.time.trim();
+    const key = isDay
+      ? clean.slice(0, 10)
+      : clean.slice(0, 13).replace('T', ' ');
+    const prev = lookup.get(key);
+    lookup.set(key, {
+      visits: (prev?.visits ?? 0) + row.visits,
+      visitors: (prev?.visitors ?? 0) + row.visitors,
+    });
+  }
+
+  const stepMs = isDay ? 86_400_000 : 3_600_000;
+  const maxPoints = isDay ? 95 : 48;
+  const startMs = startAt * 1000;
+  const endMs = endAt * 1000;
+
+  const filled: ViewDataPoint[] = [];
+  const seen = new Set<string>();
+
+  for (
+    let cursor = startMs;
+    cursor <= endMs + stepMs / 2 && filled.length < maxPoints;
+    cursor += stepMs
+  ) {
+    const clamped = cursor > endMs ? endMs : cursor;
+    const { y, m, d, h } = formatDateBucketParts(clamped, tz);
+    const key = isDay ? `${y}-${m}-${d}` : `${y}-${m}-${d} ${h}`;
+    if (seen.has(key)) {
+      if (cursor >= endMs) break;
+      continue;
+    }
+    seen.add(key);
+
+    const formattedTime = isDay
+      ? `${y}-${m}-${d}`
+      : `${y}-${m}-${d}${usesT ? 'T' : ' '}${h}${hasColonMin ? ':00' : ''}`;
+    const hit = lookup.get(key);
+    filled.push({
+      time: formattedTime,
+      visits: hit?.visits ?? 0,
+      visitors: hit?.visitors ?? 0,
+    });
+
+    if (cursor >= endMs) break;
+  }
+
+  return filled.length > 0 ? filled : rows;
+}
+
 function buildPayload(payload: LinkPayload, isEdit: boolean): Record<string, unknown> {
   const body: Record<string, unknown> = {
     url: payload.url.trim(),
@@ -233,12 +356,22 @@ function buildPayload(payload: LinkPayload, isEdit: boolean): Record<string, unk
     'favicon',
     'apple',
     'google',
-    'password',
   ];
   for (const field of stringFields) {
     const val = payload[field];
     if (typeof val === 'string' && val.trim()) {
       body[field] = val.trim();
+    }
+  }
+
+  if (typeof payload.password === 'string') {
+    if (!isMaskedLinkPassword(payload.password)) {
+      if (payload.password.trim()) {
+        body.password = payload.password.trim();
+      } else if (isEdit && payload.password === '') {
+        // Explicit empty string removes existing password protection on PUT /api/link/edit
+        body.password = '';
+      }
     }
   }
 
@@ -804,10 +937,11 @@ export class SinkApiClient {
     timezone?: string;
     signal?: AbortSignal;
   }): Promise<ViewDataPoint[]> {
+    const tz = params.timezone ?? getClientTimeZone();
     const data = await this.request<unknown>('GET', 'api/stats/views', {
       query: {
         unit: params.unit,
-        clientTimezone: params.timezone ?? getClientTimeZone(),
+        clientTimezone: tz,
         startAt: params.startAt,
         endAt: params.endAt,
         id: params.id,
@@ -815,7 +949,7 @@ export class SinkApiClient {
       },
       signal: params.signal,
     });
-    return extractRows(data).map(row => ({
+    const parsedRows = extractRows(data).map(row => ({
       time:
         typeof row.time === 'string'
           ? row.time
@@ -825,6 +959,13 @@ export class SinkApiClient {
       visits: toSafeInt(row.visits),
       visitors: toSafeInt(row.visitors),
     }));
+    return fillTrendViewsSeries(
+      parsedRows,
+      params.unit,
+      params.startAt,
+      params.endAt,
+      tz
+    );
   }
 
   async getMetrics(params: {

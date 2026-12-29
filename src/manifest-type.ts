@@ -26,6 +26,10 @@ export interface ManifestType {
         gecko?: {
           id: string;
           strict_min_version?: string;
+          data_collection_permissions?: {
+            required: string[];
+            optional?: string[];
+          };
         };
       }
     | undefined;

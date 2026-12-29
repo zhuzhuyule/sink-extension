@@ -34,6 +34,12 @@ export function createManifest(target: BrowserTarget = 'chrome'): ManifestType {
         },
         description: '__MSG_cmdQuickShorten__',
       },
+      'open-sidepanel': {
+        suggested_key: {
+          default: 'Alt+Shift+L',
+        },
+        description: '__MSG_cmdOpenSidePanel__',
+      },
     },
   };
 
@@ -54,6 +60,9 @@ export function createManifest(target: BrowserTarget = 'chrome'): ManifestType {
         gecko: {
           id: 'sink-extension@zhuzhuyule.github.io',
           strict_min_version: '115.0',
+          data_collection_permissions: {
+            required: ['none'],
+          },
         },
       },
     };

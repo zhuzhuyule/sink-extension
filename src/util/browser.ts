@@ -288,6 +288,35 @@ export async function requestOriginPermission(rawUrl: string): Promise<boolean> 
   });
 }
 
+export async function revokeOriginPermission(rawUrl: string): Promise<boolean> {
+  const api = getExtApi();
+  if (!api?.permissions?.remove) return true;
+  const pattern = getOriginPattern(rawUrl);
+  if (!pattern) return false;
+  if (isFirefoxBrowserNamespace(api)) {
+    try {
+      return Boolean(await api.permissions.remove({ origins: [pattern] }));
+    } catch {
+      return false;
+    }
+  }
+  return new Promise(resolve => {
+    try {
+      const result = api.permissions.remove(
+        { origins: [pattern] },
+        (removed: boolean) => resolve(Boolean(removed))
+      );
+      if (result && typeof result.then === 'function') {
+        result
+          .then((removed: boolean) => resolve(Boolean(removed)))
+          .catch(() => resolve(false));
+      }
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
 export async function requestDashboardSyncPermission(rawUrl: string): Promise<boolean> {
   const api = getExtApi();
   if (!api?.permissions?.request) return true;

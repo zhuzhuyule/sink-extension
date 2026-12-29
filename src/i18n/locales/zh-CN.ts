@@ -492,4 +492,13 @@ export const zhCN: TranslationDict = {
   prefAutoShowInlineQr: '在弹窗「缩短」页直接展示当前链接二维码',
   statsClearFilter: '查看全部',
   statsDrillHint: '点击查看该短链分布与目标网址',
+
+  // v2.1.2 Compatibility & UX polish
+  usePageTitle: '填入网页标题',
+  passwordKeepPlaceholder: '留空则保持原密码不变',
+  passwordClearedHint: '保存后将移除访问密码',
+  clearPasswordBtn: '移除密码',
+  keepPasswordBtn: '保留密码',
+  errSlugReserved: '该短链后缀为 Sink 系统保留路径，请更换。',
+  errUrlTooLong: '目标 URL 超出实例最大长度限制（{max} 字符）。',
 };

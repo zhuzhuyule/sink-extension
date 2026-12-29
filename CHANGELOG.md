@@ -1,3 +1,12 @@
+# 2.1.2 (2026-12-29)
+
+### 🛡️ Upstream Sink v0.4+ Compatibility & UX Enhancements
+
+- **Masked Password Safety (`__SINK_MASKED__`)**: Detects masked password values returned by modern Sink servers when editing links so untouched passwords are never overwritten with mask placeholders, with an explicit Remove/Keep toggle that sends empty string `""` only when clearing protection.
+- **Contiguous Trend Zero-Filling**: Automatically fills missing calendar day / hour buckets with `0` in `/api/stats/views` so traffic charts accurately reflect quiet periods.
+- **Composer & Background Polish**: Added one-click "Use page title" button for link notes, client-side validation for Sink reserved slugs & instance `maxUrlLength`, default domain and `disableOg`/`redirectWithQuery` inheritance on background quick-shorten, and automatic origin permission revocation when deleting unused instances.
+- **Shortcuts & Firefox AMO Readiness**: Added `Alt+Shift+L` keyboard shortcut to open the Side Panel and declared Firefox `data_collection_permissions: { required: ['none'] }`.
+
 # 2.1.1 (2026-12-29)
 
 ### 🐛 Bug Fixes

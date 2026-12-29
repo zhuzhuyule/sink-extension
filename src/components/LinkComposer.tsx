@@ -21,10 +21,13 @@ import {
   buildShortUrl,
   cleanTrackingParams,
   extractUtmParams,
+  formatMaskedPasswordHint,
   formatShortLinkCopy,
   generateRandomSlug,
   getDisplayHost,
   isHttpUrl,
+  isMaskedLinkPassword,
+  isReservedSinkSlug,
 } from '@src/util/url';
 import { DEFAULT_QR_OPTIONS, renderQrCanvas, renderQrSvg } from '@src/util/qr-engine';
 import { AnimatedCollapse } from './AnimatedCollapse';
@@ -163,7 +166,12 @@ export const LinkComposer = ({
   const [expCustom, setExpCustom] = useState(() =>
     editingLink?.expiration ? toDatetimeLocalValue(editingLink.expiration) : ''
   );
-  const [password, setPassword] = useState(() => editingLink?.password || '');
+  const [password, setPassword] = useState(() =>
+    editingLink && !isMaskedLinkPassword(editingLink.password)
+      ? editingLink.password || ''
+      : ''
+  );
+  const [clearExistingPassword, setClearExistingPassword] = useState(false);
 
   const [utm, setUtm] = useState<UtmParams>(() =>
     extractUtmParams(editingLink ? editingLink.url : initialUrl)
@@ -173,11 +181,15 @@ export const LinkComposer = ({
   const [ogTitle, setOgTitle] = useState(() => editingLink?.title || '');
   const [ogDesc, setOgDesc] = useState(() => editingLink?.description || '');
   const [ogImage, setOgImage] = useState(() => editingLink?.image || '');
-  const [disableOg, setDisableOg] = useState(() => Boolean(editingLink?.disableOg));
+  const [disableOg, setDisableOg] = useState(() =>
+    editingLink ? Boolean(editingLink.disableOg) : Boolean(instance.disableOg)
+  );
 
   const [cloaking, setCloaking] = useState(() => Boolean(editingLink?.cloaking));
   const [redirectWithQuery, setRedirectWithQuery] = useState(() =>
-    Boolean(editingLink?.redirectWithQuery)
+    editingLink
+      ? Boolean(editingLink.redirectWithQuery)
+      : Boolean(instance.redirectWithQuery)
   );
   const [proxy, setProxy] = useState(() => Boolean(editingLink?.proxy));
   const [unsafe, setUnsafe] = useState(() => Boolean(editingLink?.unsafe));
@@ -234,7 +246,8 @@ export const LinkComposer = ({
       setExpPreset('never');
       setExpCustom('');
     }
-    setPassword(link.password || '');
+    setPassword(isMaskedLinkPassword(link.password) ? '' : link.password || '');
+    setClearExistingPassword(false);
     setUtm(extractUtmParams(link.url));
     setOgTitle(link.title || '');
     setOgDesc(link.description || '');
@@ -269,12 +282,13 @@ export const LinkComposer = ({
     setExpPreset('never');
     setExpCustom('');
     setPassword('');
+    setClearExistingPassword(false);
     setOgTitle('');
     setOgDesc('');
     setOgImage('');
-    setDisableOg(false);
+    setDisableOg(Boolean(instance.disableOg));
     setCloaking(false);
-    setRedirectWithQuery(false);
+    setRedirectWithQuery(Boolean(instance.redirectWithQuery));
     setProxy(false);
     setUnsafe(false);
     setApple('');
@@ -556,10 +570,21 @@ export const LinkComposer = ({
     return t('errUnknown');
   };
 
+  const hasExistingPassword = Boolean(targetLink?.password);
+
   const handleSubmit = async (e?: Event) => {
     e?.preventDefault();
     if (!isHttpUrl(url)) {
       setError(t('urlRequired'));
+      return;
+    }
+    const maxUrlLen = instance.maxUrlLength || 16384;
+    if (url.trim().length > maxUrlLen) {
+      setError(t('errUrlTooLong', { max: maxUrlLen }));
+      return;
+    }
+    if (!isEdit && slug.trim() && isReservedSinkSlug(slug)) {
+      setError(t('errSlugReserved'));
       return;
     }
     setSubmitting(true);
@@ -574,6 +599,12 @@ export const LinkComposer = ({
       }
     }
 
+    const passwordPayload = password.trim()
+      ? password.trim()
+      : isEdit && hasExistingPassword && clearExistingPassword
+        ? ''
+        : undefined;
+
     const payload: LinkPayload = {
       url: url.trim(),
       slug: slug.trim() || undefined,
@@ -581,7 +612,7 @@ export const LinkComposer = ({
       comment: comment.trim() || undefined,
       tags: tags.length > 0 || isEdit ? tags : undefined,
       expiration: computeExpirationSeconds(),
-      password: password.trim() || undefined,
+      password: passwordPayload,
       title: ogTitle.trim() || undefined,
       description: ogDesc.trim() || undefined,
       image: ogImage.trim() || undefined,
@@ -631,7 +662,9 @@ export const LinkComposer = ({
 
   const badgeCount = {
     tags: tags.length + (comment.trim() ? 1 : 0),
-    exp: (expPreset !== 'never' ? 1 : 0) + (password.trim() ? 1 : 0),
+    exp:
+      (expPreset !== 'never' ? 1 : 0) +
+      (password.trim() || (isEdit && hasExistingPassword && !clearExistingPassword) ? 1 : 0),
     utm: Object.values(utm).filter(v => v?.trim()).length,
     og:
       (ogTitle.trim() ? 1 : 0) +
@@ -1351,13 +1384,27 @@ export const LinkComposer = ({
                     <option key={tg.name} value={tg.name} />
                   ))}
                 </datalist>
-                <textarea
-                  rows={2}
-                  value={comment}
-                  onInput={e => setComment((e.target as HTMLTextAreaElement).value)}
-                  placeholder={t('notePlaceholder')}
-                  className='sink-input resize-none py-1 text-xs'
-                />
+                <div className='space-y-1'>
+                  {initialTitle.trim() && comment.trim() !== initialTitle.trim() && (
+                    <div className='flex justify-end'>
+                      <button
+                        type='button'
+                        onClick={() => setComment(initialTitle.trim())}
+                        className='inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 transition-colors hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/50'
+                      >
+                        <IconPlus className='h-2.5 w-2.5' />
+                        {t('usePageTitle')}
+                      </button>
+                    </div>
+                  )}
+                  <textarea
+                    rows={2}
+                    value={comment}
+                    onInput={e => setComment((e.target as HTMLTextAreaElement).value)}
+                    placeholder={t('notePlaceholder')}
+                    className='sink-input resize-none py-1 text-xs'
+                  />
+                </div>
               </div>
             </AccordionRow>
 
@@ -1409,10 +1456,37 @@ export const LinkComposer = ({
                   <input
                     type='text'
                     value={password}
-                    onInput={e => setPassword((e.target as HTMLInputElement).value)}
-                    placeholder={t('passwordPlaceholder')}
-                    className='sink-input py-1 pl-8 text-xs'
+                    onInput={e => {
+                      const val = (e.target as HTMLInputElement).value;
+                      setPassword(val);
+                      if (val.trim()) setClearExistingPassword(false);
+                    }}
+                    placeholder={
+                      isEdit && hasExistingPassword
+                        ? clearExistingPassword
+                          ? t('passwordClearedHint')
+                          : formatMaskedPasswordHint(targetLink?.password)
+                            ? `${t('passwordKeepPlaceholder')} (${formatMaskedPasswordHint(targetLink?.password)})`
+                            : t('passwordKeepPlaceholder')
+                        : t('passwordPlaceholder')
+                    }
+                    className={`sink-input py-1 pl-8 text-xs ${
+                      isEdit && hasExistingPassword && !password.trim() ? 'pr-20' : ''
+                    }`}
                   />
+                  {isEdit && hasExistingPassword && !password.trim() && (
+                    <button
+                      type='button'
+                      onClick={() => setClearExistingPassword(v => !v)}
+                      className={`absolute right-1.5 top-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium transition-colors ${
+                        clearExistingPassword
+                          ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-300'
+                          : 'bg-zinc-100 text-zinc-600 hover:bg-red-50 hover:text-red-600 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-red-950/50 dark:hover:text-red-400'
+                      }`}
+                    >
+                      {clearExistingPassword ? t('keepPasswordBtn') : t('clearPasswordBtn')}
+                    </button>
+                  )}
                 </div>
               </div>
             </AccordionRow>

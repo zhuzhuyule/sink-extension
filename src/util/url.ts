@@ -523,3 +523,37 @@ export function toCsvCell(value: unknown): string {
   }
   return str;
 }
+
+export const LINK_PASSWORD_MASK_PREFIX = '__SINK_MASKED__';
+
+export function isMaskedLinkPassword(password?: string | null): boolean {
+  return Boolean(password && password.startsWith(LINK_PASSWORD_MASK_PREFIX));
+}
+
+export function formatMaskedPasswordHint(password?: string | null): string {
+  if (!isMaskedLinkPassword(password)) return '';
+  return password!.slice(LINK_PASSWORD_MASK_PREFIX.length) || '••••••••';
+}
+
+export const RESERVED_SINK_SLUGS = new Set(['dashboard', 'api', '_docs', 'cdn-cgi']);
+
+export function isReservedSinkSlug(slug: string): boolean {
+  return RESERVED_SINK_SLUGS.has(slug.trim().toLowerCase());
+}
+
+export function normalizeComparableUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+  const parsed = safeParseUrl(trimmed);
+  if (!parsed || (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')) {
+    return trimmed;
+  }
+  if (!parsed.search && !parsed.hash) {
+    if (parsed.pathname === '/') {
+      return `${parsed.protocol}//${parsed.host}`;
+    }
+    const cleanPath = parsed.pathname.replace(/\/+$/, '');
+    return `${parsed.protocol}//${parsed.host}${cleanPath}`;
+  }
+  return parsed.toString();
+}
