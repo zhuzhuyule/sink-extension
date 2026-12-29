@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { useI18n } from '@src/i18n';
 import { getDemoAnalytics } from '@src/services/demo-analytics';
 import {
   computeRangeTimestamps,
   SinkApiClient,
 } from '@src/services/sink-api';
+import { useToast } from '@src/state/store';
 import type {
   HeatmapRow,
   LinkCounters,
@@ -15,13 +16,23 @@ import type {
   StatsRangePreset,
   ViewDataPoint,
 } from '@src/types/sink';
-import { formatRelativeTime, isLinkExpired } from '@src/util/url';
+import { copyToClipboard } from '@src/util';
+import { buildShortUrl, formatRelativeTime, isLinkExpired } from '@src/util/url';
+import { AnimatedCollapse } from '@src/components/AnimatedCollapse';
 import {
   ActivityHeatmap,
   MetricBarList,
   TrendAreaChart,
 } from '@src/components/Charts';
-import { IconRefresh, IconSparkles, IconSpinner } from '@src/components/Icons';
+import { Favicon } from '@src/components/Favicon';
+import {
+  IconCopy,
+  IconExternal,
+  IconRefresh,
+  IconSparkles,
+  IconSpinner,
+  IconX,
+} from '@src/components/Icons';
 
 interface AnalyticsStudioProps {
   instance: SinkInstance;
@@ -35,13 +46,31 @@ export const AnalyticsStudio = ({
   initialSlug = '',
 }: AnalyticsStudioProps) => {
   const { t, locale } = useI18n();
-  const client = useMemo(() => new SinkApiClient(instance), [instance]);
+  const { showToast } = useToast();
+  const client = useMemo(
+    () => new SinkApiClient(instance),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      instance.url,
+      instance.token,
+      instance.cfAccessClientId,
+      instance.cfAccessClientSecret,
+    ]
+  );
 
   const [range, setRange] = useState<StatsRangePreset>('last30d');
   const [slugFilter, setSlugFilter] = useState(initialSlug);
+  const [queriedLinks, setQueriedLinks] = useState<Record<string, SinkLink>>({});
   const [useDemo, setUseDemo] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
+
+  const lastSlugFilterRef = useRef(initialSlug);
+  if (slugFilter) {
+    lastSlugFilterRef.current = slugFilter;
+  }
+  const renderedSlug = slugFilter || lastSlugFilterRef.current;
 
   const [counters, setCounters] = useState<LinkCounters>({
     visits: 0,
@@ -73,15 +102,52 @@ export const AnalyticsStudio = ({
     setSlugFilter(initialSlug);
   }, [initialSlug]);
 
+  useEffect(() => {
+    setHasLoadedOnce(false);
+    setQueriedLinks({});
+  }, [instance.id]);
+
+  const selectedLink = useMemo(() => {
+    if (!slugFilter) return null;
+    return links.find(l => l.slug === slugFilter) || queriedLinks[slugFilter] || null;
+  }, [slugFilter, links, queriedLinks]);
+
+  const renderedLink = useMemo(() => {
+    if (!renderedSlug) return null;
+    return links.find(l => l.slug === renderedSlug) || queriedLinks[renderedSlug] || null;
+  }, [renderedSlug, links, queriedLinks]);
+
+  useEffect(() => {
+    if (!slugFilter || useDemo || selectedLink) return;
+    let cancelled = false;
+    client
+      .queryLink(slugFilter)
+      .then(fetched => {
+        if (cancelled) return;
+        setQueriedLinks(prev => ({ ...prev, [slugFilter]: fetched }));
+      })
+      .catch(() => {
+        // Ignore if link was deleted or unavailable
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [slugFilter, useDemo, client, selectedLink]);
+
   const loadAnalytics = useCallback(async () => {
     if (useDemo) {
-      const demo = getDemoAnalytics(range, slugFilter || undefined);
+      const globalDemo = getDemoAnalytics(range);
+      const demo = slugFilter ? getDemoAnalytics(range, slugFilter) : globalDemo;
       setUnavailable(false);
       setCounters(demo.counters);
       setViews(demo.views);
       setHeatmap(demo.heatmap);
       setEvents(demo.events);
-      setMetrics(demo.metrics);
+      setMetrics({
+        ...demo.metrics,
+        slug: globalDemo.metrics.slug,
+      });
+      setHasLoadedOnce(true);
       setLoading(false);
       return;
     }
@@ -89,11 +155,13 @@ export const AnalyticsStudio = ({
     setLoading(true);
     setUnavailable(false);
     const { startAt, endAt, unit } = computeRangeTimestamps(range);
-    const selectedLink = slugFilter ? links.find(l => l.slug === slugFilter) : undefined;
+    const selected = slugFilter
+      ? links.find(l => l.slug === slugFilter) || queriedLinks[slugFilter]
+      : undefined;
     const filterParams = {
       startAt,
       endAt,
-      id: selectedLink?.id,
+      id: selected?.id,
       slug: slugFilter || undefined,
     };
 
@@ -115,7 +183,7 @@ export const AnalyticsStudio = ({
         client.getViews({ ...filterParams, unit }),
         client.getHeatmap(filterParams),
         client.getLogEvents({ ...filterParams, limit: 20 }),
-        client.getMetrics({ ...filterParams, type: 'slug', limit: 10 }),
+        client.getMetrics({ startAt, endAt, type: 'slug', limit: 12 }),
         client.getMetrics({ ...filterParams, type: 'country', limit: 10 }),
         client.getMetrics({ ...filterParams, type: 'referer', limit: 10 }),
         client.getMetrics({ ...filterParams, type: 'browser', limit: 8 }),
@@ -150,6 +218,7 @@ export const AnalyticsStudio = ({
         utm_source: utmM.status === 'fulfilled' ? utmM.value : [],
       });
     } finally {
+      setHasLoadedOnce(true);
       setLoading(false);
     }
   }, [useDemo, client, range, slugFilter, links]);
@@ -239,6 +308,77 @@ export const AnalyticsStudio = ({
         </div>
       </div>
 
+      {/* Selected Link Target Info Card */}
+      <AnimatedCollapse open={Boolean(slugFilter)}>
+        {renderedSlug && (() => {
+          const shortUrl = buildShortUrl(instance.url, renderedSlug, renderedLink?.domain);
+          const targetUrl = renderedLink?.url || shortUrl;
+          return (
+            <div className='sink-card flex flex-wrap items-center justify-between gap-3 border-emerald-200/90 bg-emerald-50/40 px-4 py-3 dark:border-emerald-800/60 dark:bg-emerald-950/25'>
+              <div className='flex min-w-0 flex-1 items-center gap-3'>
+                <Favicon url={targetUrl} size='md' />
+                <div className='min-w-0 flex-1'>
+                  <div className='flex flex-wrap items-center gap-2'>
+                    <a
+                      href={shortUrl}
+                      target='_blank'
+                      rel='noreferrer'
+                      className='inline-flex items-center gap-1 font-mono text-sm font-semibold text-zinc-900 hover:text-emerald-700 dark:text-zinc-100 dark:hover:text-emerald-400'
+                    >
+                      <span>/{renderedSlug}</span>
+                      <IconExternal className='h-3.5 w-3.5 opacity-65' />
+                    </a>
+                    {(renderedLink?.tags || []).map(tg => (
+                      <span
+                        key={tg}
+                        className='rounded bg-white/90 px-1.5 py-0.5 text-[10px] font-medium text-zinc-600 ring-1 ring-zinc-200/80 dark:bg-zinc-800 dark:text-zinc-300 dark:ring-zinc-700'
+                      >
+                        #{tg}
+                      </span>
+                    ))}
+                  </div>
+                  {renderedLink?.url && (
+                    <a
+                      href={renderedLink.url}
+                      target='_blank'
+                      rel='noreferrer'
+                      className='mt-0.5 block truncate font-mono text-xs text-emerald-800 hover:underline dark:text-emerald-300'
+                    >
+                      {renderedLink.url}
+                    </a>
+                  )}
+                  {renderedLink?.comment && (
+                    <p className='mt-0.5 truncate text-xs text-zinc-500 dark:text-zinc-400'>
+                      {renderedLink.comment}
+                    </p>
+                  )}
+                </div>
+              </div>
+              <div className='flex shrink-0 items-center gap-1.5'>
+                <button
+                  type='button'
+                  onClick={() =>
+                    copyToClipboard(shortUrl, () => showToast(t('copied'), 'success'))
+                  }
+                  className='sink-btn-secondary py-1 text-xs'
+                >
+                  <IconCopy className='h-3.5 w-3.5' />
+                  <span>{t('copy')}</span>
+                </button>
+                <button
+                  type='button'
+                  onClick={() => setSlugFilter('')}
+                  className='sink-btn-secondary py-1 text-xs'
+                >
+                  <IconX className='h-3.5 w-3.5' />
+                  <span>{t('statsClearFilter')}</span>
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+      </AnimatedCollapse>
+
       {useDemo && (
         <div className='flex items-center justify-between gap-2 rounded-xl border border-amber-300/80 bg-amber-50 px-3.5 py-2 text-xs text-amber-900 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-200'>
           <span>
@@ -274,7 +414,7 @@ export const AnalyticsStudio = ({
                   {kpi.label}
                 </div>
                 <div className={`mt-1 text-2xl font-bold tracking-tight tabular-nums ${kpi.accent}`}>
-                  {loading ? '—' : kpi.value.toLocaleString()}
+                  {!hasLoadedOnce && loading ? '—' : kpi.value.toLocaleString()}
                 </div>
               </div>
             ))}
@@ -311,14 +451,17 @@ export const AnalyticsStudio = ({
 
           {/* Dimensions Grid */}
           <div className='grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3'>
-            {!slugFilter && (
-              <MetricBarList
-                title={t('dimTopLinks')}
-                rows={metrics.slug}
-                emptyLabel={t('noData')}
-                onItemClick={name => name && setSlugFilter(name)}
-              />
-            )}
+            <MetricBarList
+              title={t('dimTopLinks')}
+              rows={metrics.slug}
+              emptyLabel={t('noData')}
+              activeItem={slugFilter}
+              onItemClick={name => {
+                const clean = name.replace(/^\/+/, '');
+                if (!clean) return;
+                setSlugFilter(prev => (prev === clean ? '' : clean));
+              }}
+            />
             <MetricBarList title={t('dimCountries')} rows={metrics.country} emptyLabel={t('noData')} />
             <MetricBarList title={t('dimReferers')} rows={metrics.referer} emptyLabel={t('noData')} />
             <MetricBarList title={t('dimBrowsers')} rows={metrics.browser} emptyLabel={t('noData')} />

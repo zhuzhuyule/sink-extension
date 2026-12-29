@@ -4,7 +4,7 @@
     "description": "扩展显示名称"
   },
   "extDescription": {
-    "message": "为自部署 Sink 服务提供快速缩短链接、管理短链、批量缩短标签页、访问分析与二维码工作室功能。",
+    "message": "为自部署 Sink 短链服务提供一键缩短链接、短链管理、访问统计分析与艺术二维码工作台功能。",
     "description": "扩展描述"
   },
   "cmdQuickShorten": {

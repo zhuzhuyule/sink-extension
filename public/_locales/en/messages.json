@@ -4,7 +4,7 @@
     "description": "Extension display name"
   },
   "extDescription": {
-    "message": "Shorten URLs, manage links, batch-shorten tabs, inspect analytics, and generate styled QR codes for your self-hosted Sink instance.",
+    "message": "Shorten URLs, manage short links, inspect traffic analytics, and craft styled QR codes for your self-hosted Sink instance.",
     "description": "Extension description"
   },
   "cmdQuickShorten": {

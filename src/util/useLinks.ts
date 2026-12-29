@@ -76,7 +76,21 @@ export function mergeUniqueLinks(
 ): SinkLink[] {
   const map = new Map<string, SinkLink>();
   for (const item of existing) map.set(item.slug, item);
-  for (const item of incoming) map.set(item.slug, item);
+  for (const item of incoming) {
+    const prev = map.get(item.slug);
+    if (prev) {
+      const stableId =
+        prev.id && prev.id !== prev.slug ? prev.id : item.id || prev.id;
+      map.set(item.slug, {
+        ...prev,
+        ...item,
+        id: stableId,
+        createdAt: prev.createdAt || item.createdAt,
+      });
+    } else {
+      map.set(item.slug, item);
+    }
+  }
   return Array.from(map.values()).sort(
     (a, b) => (b.createdAt || 0) - (a.createdAt || 0)
   );

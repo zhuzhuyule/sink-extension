@@ -1,3 +1,24 @@
+# 2.1.1 (2026-12-29)
+
+### 🐛 Bug Fixes
+
+- **Sponsor Modal Visibility**: Fixed `SponsorModal` backdrop attribute (`data-visible`) and card class so the in-app support dialog renders reliably in real browsers with drag-safe backdrop dismissal.
+- **Tailwind Component Layer Cascade**: Wrapped `.sink-input`, `.sink-btn-*`, and `.sink-card` inside `@layer components` so utility overrides (`pl-8`, `w-auto`, `p-1`) work consistently—eliminating search icon overlap, forced filter `<select>` wrapping, and right-edge table action clipping.
+
+### 🎨 UI Polish & Assets
+
+- **Controls & Micro-Interactions**: Widened Short Slug domain selector (`max-w-[146px]`), refined sidebar support copy, upgraded Preferences checkboxes to accessible `role="switch"` pills, unified modal/toast/accordion transitions, added `:focus-visible` rings, and fixed left-edge chart tooltip collision.
+- **Refreshed Documentation & Store Graphics**: Regenerated all repository (`doc/*.png`) and Chrome Web Store `@2x` Retina 24-bit RGB assets.
+
+# 2.1.0 (2026-12-27)
+
+### ✨ Features
+
+- **Minimal-Permission Store-Ready MV3**: Migrated to `activeTab` + per-origin `optional_host_permissions` (zero broad `<all_urls>` or `tabs` install warnings), with 1-click Web Dashboard login sync (`SinkSiteToken`) and smart credential paste.
+- **Artistic QR Studio & Inline Composer QR**: Side-by-side live QR preview in the Popup composer, streamlined QR quick modal, offline QR decoder (clipboard paste / drag & drop / right-click image), custom dot/eye styles, gradients, and PNG/SVG export.
+- **3-Mode Popup Links & Interactive Analytics Drill-Down**: Table / Tag Chips / Card views with persisted sort & view mode, pinned links, right-click direct copy, SVG gradient trend charts, and clickable Top Links drill-down inspector.
+- **Zero-Flicker UX & Embedded Support Modal**: Frame-0 synchronous state hydration, zero-scrollbar-jitter layout, smooth animated collapses/modals, and native MV3 in-app Sponsor dialog with `support.ause.cc/?product=sink-extension` attribution.
+
 # 0.0.5 (2025-03-06)
 
 ### ✨ Features

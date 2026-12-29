@@ -2,6 +2,10 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
 @layer base {
   html,
   body {
@@ -13,11 +17,20 @@
     @apply border-zinc-200 dark:border-zinc-800;
   }
 
+  ::selection {
+    @apply bg-emerald-500/15 text-emerald-950 dark:bg-emerald-400/25 dark:text-emerald-100;
+  }
+
   button,
   input,
   select,
   textarea {
     @apply focus:outline-none;
+  }
+
+  button:focus-visible,
+  a:focus-visible {
+    @apply outline-none ring-2 ring-emerald-500/40 ring-offset-1 ring-offset-white dark:ring-offset-zinc-900;
   }
 }
 
@@ -25,25 +38,45 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Crisp compact scrollbars for Popup & Side Panel */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-::-webkit-scrollbar-track {
+/* Bypass OS system scrollbar: force custom 0px transparent WebKit scrollbar */
+::-webkit-scrollbar,
+*::-webkit-scrollbar {
+  width: 0px;
+  height: 0px;
   background: transparent;
 }
 
-::-webkit-scrollbar-thumb {
-  @apply rounded-full bg-zinc-300/80 hover:bg-zinc-400/90 dark:bg-zinc-700/80 dark:hover:bg-zinc-600;
+::-webkit-scrollbar-track,
+*::-webkit-scrollbar-track,
+::-webkit-scrollbar-thumb,
+*::-webkit-scrollbar-thumb,
+::-webkit-scrollbar-corner,
+*::-webkit-scrollbar-corner {
+  background: transparent;
+  border: none;
+}
+
+/* Firefox fallback (only applied when ::-webkit-scrollbar is unsupported) */
+@supports not selector(::-webkit-scrollbar) {
+  html,
+  body,
+  * {
+    scrollbar-width: none;
+  }
+}
+
+html.sink-popup-html,
+html.sink-popup-html body {
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
 }
 
 .sink-popup-body {
-  width: 448px;
-  min-width: 448px;
-  max-height: 600px;
-  overflow-x: hidden;
+  width: 540px;
+  min-width: 540px;
+  max-height: 560px;
+  overflow: hidden;
 }
 
 .sink-sidepanel-body {
@@ -51,22 +84,181 @@
   overflow-x: hidden;
 }
 
-.sink-input {
-  @apply w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-sm text-zinc-900 placeholder-zinc-400 transition-colors focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder-zinc-500 dark:focus:border-emerald-500;
+@keyframes sinkModalIn {
+  from {
+    opacity: 0;
+    transform: scale(0.98) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
 }
 
-.sink-btn-primary {
-  @apply inline-flex items-center justify-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-zinc-800 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-emerald-600 dark:text-white dark:hover:bg-emerald-500;
+.sink-modal-panel {
+  animation: sinkModalIn 160ms var(--ease-out) both;
 }
 
-.sink-btn-secondary {
-  @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-100 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-800/80 dark:text-zinc-200 dark:hover:bg-zinc-700;
+@keyframes sinkPopoverIn {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
 }
 
-.sink-btn-ghost {
-  @apply inline-flex items-center justify-center rounded-md p-1.5 text-zinc-500 transition-colors hover:bg-zinc-200/70 hover:text-zinc-900 disabled:opacity-40 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100;
+.sink-popover-in {
+  animation: sinkPopoverIn 140ms var(--ease-out) both;
 }
 
-.sink-card {
-  @apply rounded-xl border border-zinc-200/90 bg-white dark:border-zinc-800 dark:bg-surface-darkElevated;
+.sink-collapse-grid {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 170ms var(--ease-out),
+    opacity 150ms var(--ease-out);
+}
+
+.sink-collapse-grid[data-open='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition:
+    grid-template-rows 220ms var(--ease-out),
+    opacity 200ms var(--ease-out);
+}
+
+.sink-collapse-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.sink-collapse-content {
+  transform: translateY(-4px) scale(0.985);
+  transition: transform 170ms var(--ease-out);
+}
+
+.sink-collapse-grid[data-open='true'] .sink-collapse-content {
+  transform: translateY(0) scale(1);
+  transition: transform 220ms var(--ease-out);
+}
+
+.sink-qr-split {
+  display: grid;
+  grid-template-columns: 0px minmax(0, 1fr);
+  column-gap: 0px;
+  transition:
+    grid-template-columns 190ms var(--ease-out),
+    column-gap 190ms var(--ease-out);
+}
+
+.sink-qr-split[data-qr-open='true'] {
+  grid-template-columns: 124px minmax(0, 1fr);
+  column-gap: 10px;
+  transition:
+    grid-template-columns 240ms var(--ease-out),
+    column-gap 240ms var(--ease-out);
+}
+
+@media (min-width: 480px) {
+  .sink-qr-split[data-qr-open='true'] {
+    grid-template-columns: 148px minmax(0, 1fr);
+    column-gap: 12px;
+  }
+}
+
+.sink-qr-tile-wrap {
+  min-width: 0;
+  overflow: hidden;
+  opacity: 0;
+  transform: scale(0.92) translateX(-6px);
+  transform-origin: left center;
+  pointer-events: none;
+  transition:
+    opacity 150ms var(--ease-out),
+    transform 180ms var(--ease-out);
+}
+
+.sink-qr-split[data-qr-open='true'] .sink-qr-tile-wrap {
+  opacity: 1;
+  transform: scale(1) translateX(0);
+  pointer-events: auto;
+  transition:
+    opacity 220ms var(--ease-out),
+    transform 240ms var(--ease-out);
+}
+
+.sink-modal-backdrop {
+  opacity: 0;
+  transition: opacity 150ms var(--ease-out);
+}
+
+.sink-modal-backdrop[data-visible='true'] {
+  opacity: 1;
+  transition: opacity 200ms var(--ease-out);
+}
+
+.sink-modal-card {
+  opacity: 0;
+  transform: scale(0.96) translateY(4px);
+  transition:
+    opacity 150ms var(--ease-out),
+    transform 150ms var(--ease-out);
+}
+
+.sink-modal-backdrop[data-visible='true'] .sink-modal-card {
+  opacity: 1;
+  transform: scale(1) translateY(0);
+  transition:
+    opacity 200ms var(--ease-out),
+    transform 200ms var(--ease-out);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sink-modal-panel,
+  .sink-popover-in {
+    animation: none;
+  }
+
+  .sink-collapse-grid,
+  .sink-collapse-grid[data-open='true'] {
+    transition: opacity 120ms ease;
+  }
+
+  .sink-collapse-content,
+  .sink-collapse-grid[data-open='true'] .sink-collapse-content,
+  .sink-qr-split,
+  .sink-qr-split[data-qr-open='true'],
+  .sink-qr-tile-wrap,
+  .sink-qr-split[data-qr-open='true'] .sink-qr-tile-wrap,
+  .sink-modal-card,
+  .sink-modal-backdrop[data-visible='true'] .sink-modal-card {
+    transform: none;
+    transition: opacity 120ms ease;
+  }
+}
+
+@layer components {
+  .sink-input {
+    @apply w-full rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-sm text-zinc-900 placeholder-zinc-400 transition-colors focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder-zinc-500 dark:focus:border-emerald-500;
+  }
+
+  .sink-btn-primary {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white transition-[background-color,border-color,color,transform] duration-150 hover:bg-zinc-800 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-emerald-600 dark:text-white dark:hover:bg-emerald-500;
+  }
+
+  .sink-btn-secondary {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 transition-[background-color,border-color,color,transform] duration-150 hover:bg-zinc-100 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-800/80 dark:text-zinc-200 dark:hover:bg-zinc-700;
+  }
+
+  .sink-btn-ghost {
+    @apply inline-flex items-center justify-center rounded-md p-1.5 text-zinc-500 transition-[background-color,color,transform] duration-150 hover:bg-zinc-200/70 hover:text-zinc-900 active:scale-[0.97] disabled:opacity-40 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100;
+  }
+
+  .sink-card {
+    @apply rounded-xl border border-zinc-200/90 bg-white dark:border-zinc-800 dark:bg-surface-darkElevated;
+  }
 }

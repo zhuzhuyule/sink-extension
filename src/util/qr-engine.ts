@@ -407,15 +407,16 @@ export function renderQrSvg(content: string, opts: QrStyleOptions): string {
         `<text x="${lx + boxSize / 2}" y="${ly + boxSize / 2 + fontSize * 0.34}" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, sans-serif" font-weight="700" font-size="${fontSize}" fill="${escapeXml(opts.bg)}">${escapeXml(text)}</text>`
       );
     } else {
-      // Sink brand mark
+      // Sink faceted lightning brand mark
       parts.push(
         `<rect x="${lx}" y="${ly}" width="${boxSize}" height="${boxSize}" rx="${rInner}" fill="#18181b" />`
       );
       const scale = boxSize / 32;
       parts.push(
         `<g transform="translate(${lx.toFixed(1)}, ${ly.toFixed(1)}) scale(${scale.toFixed(3)})">` +
-          `<path d="M19.5 10.5L13.8 16.2a2.6 2.6 0 103.7 3.7l3.2-3.2" stroke="#10b981" stroke-width="2.7" stroke-linecap="round" fill="none" />` +
-          `<path d="M12.5 21.5l5.7-5.7a2.6 2.6 0 10-3.7-3.7l-3.2 3.2" stroke="#ffffff" stroke-width="2.7" stroke-linecap="round" fill="none" />` +
+          `<path d="M15.3 16.5L22.9 14.9L13.2 26.8L15.1 17.1Z" fill="#10b981" />` +
+          `<path d="M18.8 5.2L16.7 15.5L9.1 17.1Z" fill="#ffffff" />` +
+          `<path d="M9.1 17.1L16.7 14.9L22.9 14.9L15.3 17.1Z" fill="#ffffff" fill-opacity="0.94" />` +
           `</g>`
       );
     }
@@ -639,11 +640,45 @@ export async function renderQrCanvas(
     } else {
       ctx.fillStyle = '#18181b';
       drawRoundedRect(ctx, lx, ly, boxSize, boxSize, boxSize * 0.22);
-      ctx.fillStyle = '#10b981';
-      ctx.font = `700 ${Math.round(boxSize * 0.55)}px -apple-system, BlinkMacSystemFont, sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('S', lx + boxSize / 2, ly + boxSize / 2 + 1);
+      const sc = boxSize / 32;
+      const drawPoly = (pts: [number, number][], fill: string) => {
+        ctx.fillStyle = fill;
+        ctx.beginPath();
+        pts.forEach(([px, py], idx) => {
+          const rx = lx + px * sc;
+          const ry = ly + py * sc;
+          if (idx === 0) ctx.moveTo(rx, ry);
+          else ctx.lineTo(rx, ry);
+        });
+        ctx.closePath();
+        ctx.fill();
+      };
+      drawPoly(
+        [
+          [15.3, 16.5],
+          [22.9, 14.9],
+          [13.2, 26.8],
+          [15.1, 17.1],
+        ],
+        '#10b981'
+      );
+      drawPoly(
+        [
+          [18.8, 5.2],
+          [16.7, 15.5],
+          [9.1, 17.1],
+        ],
+        '#ffffff'
+      );
+      drawPoly(
+        [
+          [9.1, 17.1],
+          [16.7, 14.9],
+          [22.9, 14.9],
+          [15.3, 17.1],
+        ],
+        'rgba(255,255,255,0.94)'
+      );
     }
   }
 

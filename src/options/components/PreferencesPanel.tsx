@@ -2,9 +2,18 @@ import { useState } from 'preact/hooks';
 import { useI18n } from '@src/i18n';
 import { useAppState, useToast } from '@src/state/store';
 import type { CopyFormat, LocalePreference, ThemePreference } from '@src/types/sink';
+import {
+  applySidePanelActionBehavior,
+  supportsSidePanelBehavior,
+} from '@src/util/browser';
 import { IconPlus, IconTrash } from '@src/components/Icons';
+import { SupportDeveloperCard } from '@src/components/SupportDeveloperCard';
 
-export const PreferencesPanel = () => {
+interface PreferencesPanelProps {
+  onOpenSponsor?: () => void;
+}
+
+export const PreferencesPanel = ({ onOpenSponsor }: PreferencesPanelProps = {}) => {
   const { t } = useI18n();
   const { state, updatePreferences } = useAppState();
   const { showToast } = useToast();
@@ -40,7 +49,7 @@ export const PreferencesPanel = () => {
   };
 
   return (
-    <div className='max-w-2xl space-y-5'>
+    <div className='mx-auto w-full max-w-3xl space-y-5'>
       <div>
         <h1 className='text-lg font-semibold tracking-tight text-zinc-900 dark:text-zinc-100'>
           {t('navPreferences')}
@@ -128,6 +137,25 @@ export const PreferencesPanel = () => {
             checked={prefs.showTabBadge}
             onChange={v => updatePreferences({ showTabBadge: v })}
           />
+          <ToggleRow
+            label={t('prefAutoShowInlineQr')}
+            checked={Boolean(prefs.autoShowInlineQr)}
+            onChange={v => updatePreferences({ autoShowInlineQr: v })}
+          />
+          {supportsSidePanelBehavior() && (
+            <ToggleRow
+              label={t('prefOpenInSidePanel')}
+              checked={Boolean(prefs.openInSidePanel)}
+              onChange={async v => {
+                await updatePreferences({ openInSidePanel: v });
+                await applySidePanelActionBehavior(v);
+                showToast(
+                  v ? t('sidePanelPinnedToast') : t('sidePanelUnpinnedToast'),
+                  'success'
+                );
+              }}
+            />
+          )}
         </div>
       </div>
 
@@ -222,6 +250,9 @@ export const PreferencesPanel = () => {
         </div>
         <p className='text-[11px] text-zinc-400'>{t('shortcutHint')}</p>
       </div>
+
+      {/* About & Open Source Support */}
+      <SupportDeveloperCard variant='panel' onOpenSponsor={onOpenSponsor} />
     </div>
   );
 };
@@ -235,13 +266,29 @@ const ToggleRow = ({
   checked: boolean;
   onChange: (v: boolean) => void;
 }) => (
-  <label className='flex cursor-pointer items-center justify-between gap-4 text-xs text-zinc-700 dark:text-zinc-300'>
+  <div
+    onClick={() => onChange(!checked)}
+    className='flex cursor-pointer select-none items-center justify-between gap-4 rounded-lg py-0.5 text-xs text-zinc-700 transition-colors hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-zinc-100'
+  >
     <span>{label}</span>
-    <input
-      type='checkbox'
-      checked={checked}
-      onChange={e => onChange((e.target as HTMLInputElement).checked)}
-      className='h-4 w-4 rounded accent-emerald-600'
-    />
-  </label>
+    <button
+      type='button'
+      role='switch'
+      aria-label={label}
+      aria-checked={checked}
+      onClick={e => {
+        e.stopPropagation();
+        onChange(!checked);
+      }}
+      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-150 ${
+        checked ? 'bg-emerald-600' : 'bg-zinc-200 dark:bg-zinc-700'
+      }`}
+    >
+      <span
+        className={`inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-150 ${
+          checked ? 'translate-x-4' : 'translate-x-0.5'
+        }`}
+      />
+    </button>
+  </div>
 );

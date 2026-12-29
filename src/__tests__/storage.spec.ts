@@ -70,9 +70,11 @@ describe('storage and v0.0.5 migration', () => {
     const prefsUpdated = await patchPreferences({
       locale: 'zh-CN',
       autoCleanTracking: true,
+      openInSidePanel: true,
     });
     expect(prefsUpdated.preferences.locale).toBe('zh-CN');
     expect(prefsUpdated.preferences.autoCleanTracking).toBe(true);
+    expect(prefsUpdated.preferences.openInSidePanel).toBe(true);
 
     const afterDelete = await removeInstance(first.instance.id);
     expect(afterDelete.instances).toHaveLength(1);

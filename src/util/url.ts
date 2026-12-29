@@ -18,15 +18,20 @@ export function isHttpUrl(input: string): boolean {
   return parsed !== null && (parsed.protocol === 'http:' || parsed.protocol === 'https:');
 }
 
+export function isLocalHostInput(hostPart: string): boolean {
+  const trimmed = (hostPart || '').trim();
+  return /^(localhost|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|\[::1\])(:\d+)?(\/|$)/i.test(
+    trimmed
+  );
+}
+
 export function normalizeInstanceUrl(input: string): string {
   const trimmed = (input || '').trim();
   if (!trimmed) return '';
 
   let candidate = trimmed;
   if (!/^https?:\/\//i.test(candidate)) {
-    const isLocal = /^(localhost|127\.0\.0\.1|\d+\.\d+\.\d+\.\d+)(:\d+)?(\/|$)/i.test(
-      candidate
-    );
+    const isLocal = isLocalHostInput(candidate);
     candidate = `${isLocal ? 'http' : 'https'}://${candidate}`;
   }
 
@@ -40,6 +45,262 @@ export function normalizeInstanceUrl(input: string): string {
 
   if (pathname === '/') pathname = '';
   return `${parsed.origin}${pathname}`;
+}
+
+export interface ParsedInstanceUrlInput {
+  protocol: 'https' | 'http';
+  hostInput: string;
+  normalizedUrl: string;
+  hasExplicitProtocol: boolean;
+}
+
+export function cleanHostInput(raw: string): string {
+  let host = (raw || '').trim();
+  while (/^https?:\/\//i.test(host)) {
+    host = host.replace(/^https?:\/\//i, '');
+  }
+  host = host.replace(/[?#].*$/, '');
+  host = host
+    .replace(/\/dashboard(\/.*)?$/i, '')
+    .replace(/\/api(\/.*)?$/i, '')
+    .replace(/\/+$/, '');
+  return host;
+}
+
+export function parseInstanceUrlInput(
+  raw: string,
+  preferredProtocol: 'https' | 'http' = 'https'
+): ParsedInstanceUrlInput {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) {
+    return {
+      protocol: preferredProtocol,
+      hostInput: '',
+      normalizedUrl: '',
+      hasExplicitProtocol: false,
+    };
+  }
+
+  let explicitProto: 'https' | 'http' | null = null;
+  let rest = trimmed;
+  while (/^(https?):\/\//i.test(rest)) {
+    const match = rest.match(/^(https?):\/\//i);
+    if (match) {
+      explicitProto = match[1].toLowerCase() === 'http' ? 'http' : 'https';
+      rest = rest.slice(match[0].length);
+    }
+  }
+
+  const hasExplicitProtocol = explicitProto !== null;
+  const shouldCleanPath =
+    hasExplicitProtocol || /\/(?:dashboard|api)(?:\/|$|\?|#)/i.test(rest);
+  const hostInput = shouldCleanPath ? cleanHostInput(rest) : rest;
+  const protocol: 'https' | 'http' =
+    explicitProto ?? (isLocalHostInput(hostInput) ? 'http' : preferredProtocol);
+
+  const normalizedUrl = hostInput
+    ? normalizeInstanceUrl(`${protocol}://${hostInput}`)
+    : '';
+
+  return {
+    protocol,
+    hostInput,
+    normalizedUrl,
+    hasExplicitProtocol,
+  };
+}
+
+export interface SmartConnectParsed {
+  name?: string;
+  url?: string;
+  token?: string;
+  cfAccessClientId?: string;
+  cfAccessClientSecret?: string;
+  customDomains?: string[];
+  matchedFields: number;
+}
+
+function stripQuotes(val: string): string {
+  return val.trim().replace(/^["'`]+|["'`]+$/g, '').trim();
+}
+
+export function sanitizeSiteToken(raw: string): string {
+  let cleaned = (raw || '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+  if (!cleaned) return '';
+  if (
+    (cleaned.startsWith('"') && cleaned.endsWith('"')) ||
+    (cleaned.startsWith("'") && cleaned.endsWith("'"))
+  ) {
+    cleaned = cleaned.slice(1, -1).trim();
+  }
+  cleaned = cleaned.replace(/^bearer\s+/i, '').trim();
+  return cleaned;
+}
+
+export function parseSmartConnectInput(rawText: string): SmartConnectParsed | null {
+  const text = (rawText || '').trim();
+  if (!text) return null;
+
+  const result: SmartConnectParsed = { matchedFields: 0 };
+  let isStructured = false;
+
+  // 1. JSON payload
+  if (text.startsWith('{') && text.endsWith('}')) {
+    try {
+      const obj = JSON.parse(text) as Record<string, unknown>;
+      if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+        const rawUrl = obj.url ?? obj.origin ?? obj.instanceUrl;
+        const rawToken = obj.token ?? obj.siteToken ?? obj.password;
+        if (typeof rawUrl === 'string' && rawUrl.trim()) {
+          const norm = normalizeInstanceUrl(rawUrl);
+          if (norm) result.url = norm;
+        }
+        if (typeof rawToken === 'string' && rawToken.trim()) {
+          result.token = rawToken.trim();
+        }
+        if (typeof obj.name === 'string' && obj.name.trim()) {
+          result.name = obj.name.trim();
+        }
+        if (typeof obj.cfAccessClientId === 'string' && obj.cfAccessClientId.trim()) {
+          result.cfAccessClientId = obj.cfAccessClientId.trim();
+        }
+        if (
+          typeof obj.cfAccessClientSecret === 'string' &&
+          obj.cfAccessClientSecret.trim()
+        ) {
+          result.cfAccessClientSecret = obj.cfAccessClientSecret.trim();
+        }
+        if (Array.isArray(obj.customDomains)) {
+          const list = obj.customDomains
+            .filter((d): d is string => typeof d === 'string' && Boolean(d.trim()))
+            .map(d => d.trim());
+          if (list.length > 0) result.customDomains = list;
+        }
+        isStructured = true;
+      }
+    } catch {
+      // Not valid JSON, continue to other parsers
+    }
+  }
+
+  // 2. sink://connect?... shareable URI
+  if (!isStructured && /^sink:\/\/connect\b/i.test(text)) {
+    try {
+      const parsed = new URL(text);
+      const rawUrl = parsed.searchParams.get('url') || parsed.searchParams.get('origin');
+      const rawToken =
+        parsed.searchParams.get('token') || parsed.searchParams.get('siteToken');
+      const name = parsed.searchParams.get('name');
+      const cfId =
+        parsed.searchParams.get('cfId') ||
+        parsed.searchParams.get('cfAccessClientId');
+      const cfSecret =
+        parsed.searchParams.get('cfSecret') ||
+        parsed.searchParams.get('cfAccessClientSecret');
+      const domains = parsed.searchParams.get('domains');
+
+      if (rawUrl) {
+        const norm = normalizeInstanceUrl(rawUrl);
+        if (norm) result.url = norm;
+      }
+      if (rawToken?.trim()) result.token = rawToken.trim();
+      if (name?.trim()) result.name = name.trim();
+      if (cfId?.trim()) result.cfAccessClientId = cfId.trim();
+      if (cfSecret?.trim()) result.cfAccessClientSecret = cfSecret.trim();
+      if (domains?.trim()) {
+        result.customDomains = domains
+          .split(',')
+          .map(d => d.trim())
+          .filter(Boolean);
+      }
+      isStructured = true;
+    } catch {
+      // ignore invalid sink:// URI
+    }
+  }
+
+  // 3. Credentials-in-URL format: https://<token>@s.example.com
+  if (!isStructured && /^https?:\/\/[^/\s]+@[^/\s]+/i.test(text) && !/\s/.test(text)) {
+    const parsed = safeParseUrl(text);
+    if (parsed && (parsed.username || parsed.password)) {
+      const extractedToken = decodeURIComponent(
+        parsed.password || parsed.username
+      ).trim();
+      const cleanOriginUrl = normalizeInstanceUrl(
+        `${parsed.protocol}//${parsed.host}${parsed.pathname}`
+      );
+      if (extractedToken && cleanOriginUrl) {
+        result.url = cleanOriginUrl;
+        result.token = extractedToken;
+        isStructured = true;
+      }
+    }
+  }
+
+  // 4. Key-value / .env / wrangler / curl / Cloudflare Access header lines
+  if (!isStructured) {
+    const cfIdMatch = text.match(
+      /cf[-_]access[-_]client[-_]id\s*[:=]\s*["']?([^\s"'\\,;]+)["']?/i
+    );
+    if (cfIdMatch?.[1]) {
+      result.cfAccessClientId = stripQuotes(cfIdMatch[1]);
+      isStructured = true;
+    }
+
+    const cfSecretMatch = text.match(
+      /cf[-_]access[-_]client[-_]secret\s*[:=]\s*["']?([^\s"'\\,;]+)["']?/i
+    );
+    if (cfSecretMatch?.[1]) {
+      result.cfAccessClientSecret = stripQuotes(cfSecretMatch[1]);
+      isStructured = true;
+    }
+
+    const envTokenMatch = text.match(
+      /\b(?:NUXT_SITE_TOKEN|SINK_SITE_TOKEN|SITE_TOKEN)\s*[:=]\s*["']?([^\s"'#;\\]+)["']?/i
+    );
+    if (envTokenMatch?.[1]) {
+      result.token = stripQuotes(envTokenMatch[1]);
+      isStructured = true;
+    } else {
+      const bearerMatch = text.match(
+        /authorization\s*:\s*bearer\s+["']?([^\s"'\\]+)["']?/i
+      );
+      if (bearerMatch?.[1]) {
+        result.token = stripQuotes(bearerMatch[1]);
+        isStructured = true;
+      }
+    }
+
+    const envUrlMatch = text.match(
+      /\b(?:NUXT_PUBLIC_SITE_URL|SINK_URL|INSTANCE_URL)\s*[:=]\s*["']?(https?:\/\/[^\s"'#;\\]+|[a-z0-9.-]+\.[a-z]{2,}[^\s"'#;\\]*)["']?/i
+    );
+    if (envUrlMatch?.[1]) {
+      const norm = normalizeInstanceUrl(stripQuotes(envUrlMatch[1]));
+      if (norm) {
+        result.url = norm;
+        isStructured = true;
+      }
+    } else if (isStructured || /[\r\n]|\bcurl\b/i.test(text)) {
+      const anyUrlMatch = text.match(/https?:\/\/[^\s"'<>\\]+/i);
+      if (anyUrlMatch?.[0]) {
+        const norm = normalizeInstanceUrl(anyUrlMatch[0]);
+        if (norm) result.url = norm;
+      }
+    }
+  }
+
+  let count = 0;
+  if (result.url) count += 1;
+  if (result.token) count += 1;
+  if (result.name) count += 1;
+  if (result.cfAccessClientId) count += 1;
+  if (result.cfAccessClientSecret) count += 1;
+  if (result.customDomains && result.customDomains.length > 0) count += 1;
+  result.matchedFields = count;
+
+  if (count === 0) return null;
+  if (!isStructured && count < 2) return null;
+  return result;
 }
 
 export function buildShortUrl(

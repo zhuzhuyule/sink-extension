@@ -78,7 +78,7 @@ describe('qr-engine', () => {
     });
     expect(svg).toContain('<linearGradient id="sinkQrGrad"');
     expect(svg).toContain('<polygon ');
-    expect(svg).toContain('stroke="#10b981"');
+    expect(svg).toContain('fill="#10b981"');
     expect(svg).not.toContain('<script>');
     expect(svg).toContain('&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;');
     expect(svg).toContain('a=1&amp;b=2');

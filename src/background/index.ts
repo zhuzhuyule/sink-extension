@@ -6,12 +6,16 @@ import {
   loadAppState,
   setPendingAction,
   updateInstanceLinksCache,
+  upsertInstance,
 } from '@src/services/storage';
 import {
   addStorageListener,
+  applySidePanelActionBehavior,
+  focusTab,
   getActiveTab,
   openOptionsPage,
   openSidePanel,
+  probeDashboardTabToken,
   setActionBadge,
   showNotification,
   supportsSidePanel,
@@ -20,6 +24,7 @@ import {
   buildShortUrl,
   cleanTrackingParams,
   formatShortLinkCopy,
+  getDisplayHost,
   isHttpUrl,
 } from '@src/util/url';
 
@@ -32,6 +37,7 @@ const isBrowserNamespace = Boolean(
 const MENU_IDS = {
   SHORTEN_PAGE: 'sink-shorten-page',
   SHORTEN_LINK: 'sink-shorten-link',
+  SHORTEN_SELECTION: 'sink-shorten-selection',
   CUSTOMIZE_LINK: 'sink-customize-link',
   DECODE_QR: 'sink-decode-qr',
   OPEN_SIDEPANEL: 'sink-open-sidepanel',
@@ -69,6 +75,11 @@ async function rebuildContextMenus() {
       id: MENU_IDS.SHORTEN_LINK,
       title: translate(locale, 'ctxShortenLink'),
       contexts: ['link'],
+    },
+    {
+      id: MENU_IDS.SHORTEN_SELECTION,
+      title: translate(locale, 'ctxShortenSelection'),
+      contexts: ['selection'],
     },
     {
       id: MENU_IDS.CUSTOMIZE_LINK,
@@ -126,6 +137,88 @@ async function tryOpenPopupOrOptions(fallbackHash?: string) {
   }
 }
 
+function extractUrlFromSelection(raw?: string): string | null {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return null;
+  const directMatch = trimmed.match(/https?:\/\/[^\s"'<>]+/i);
+  if (directMatch && isHttpUrl(directMatch[0])) {
+    return directMatch[0].replace(/[),.;!?]+$/, '');
+  }
+  const firstToken = trimmed.split(/\s+/)[0]?.replace(/^[("'<\[]+|[)"'\]>,.;!?]+$/g, '');
+  if (firstToken && /^[a-z0-9-]+(\.[a-z0-9-]+)+(\/[^\s]*)?$/i.test(firstToken)) {
+    const candidate = `https://${firstToken}`;
+    if (isHttpUrl(candidate)) return candidate;
+  }
+  return null;
+}
+
+async function copyTextInTab(
+  tabId: number | undefined,
+  text: string
+): Promise<boolean> {
+  if (tabId === undefined || !ext?.scripting?.executeScript) return false;
+  const copyFn = async (value: string): Promise<boolean> => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(value);
+        return true;
+      }
+    } catch {
+      // Fallback to execCommand below
+    }
+    try {
+      const textarea = document.createElement('textarea');
+      textarea.value = value;
+      textarea.setAttribute('readonly', '');
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      textarea.style.pointerEvents = 'none';
+      textarea.style.left = '-9999px';
+      document.body.appendChild(textarea);
+      textarea.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(textarea);
+      return ok;
+    } catch {
+      return false;
+    }
+  };
+
+  try {
+    if (isBrowserNamespace) {
+      const results = await ext.scripting.executeScript({
+        target: { tabId },
+        func: copyFn,
+        args: [text],
+      });
+      return Boolean(results?.[0]?.result);
+    }
+    return await new Promise<boolean>(resolve => {
+      try {
+        const maybePromise = ext.scripting.executeScript(
+          { target: { tabId }, func: copyFn, args: [text] },
+          (results: any[]) => {
+            if (ext.runtime?.lastError) {
+              resolve(false);
+              return;
+            }
+            resolve(Boolean(results?.[0]?.result));
+          }
+        );
+        if (maybePromise && typeof maybePromise.then === 'function') {
+          maybePromise
+            .then((results: any[]) => resolve(Boolean(results?.[0]?.result)))
+            .catch(() => resolve(false));
+        }
+      } catch {
+        resolve(false);
+      }
+    });
+  } catch {
+    return false;
+  }
+}
+
 async function quickShortenUrl(rawUrl: string, title?: string, tabId?: number) {
   const { state, activeInstance } = await getActiveInstanceState();
   const locale = resolveLocale(state.preferences.locale);
@@ -172,18 +265,22 @@ async function quickShortenUrl(rawUrl: string, title?: string, tabId?: number) {
       ? `${translate(locale, 'notifExisting')}: ${shortUrl}`
       : `${translate(locale, 'notifShortened')}: ${shortUrl}`;
 
-    await setPendingAction({
-      type: 'copy',
-      url: targetUrl,
-      title,
-      copyText,
-      message: msg,
-      createdAt: Date.now(),
-    });
+    const copiedInTab = await copyTextInTab(tabId, copyText);
 
     await setActionBadge(tabId, '✓', '#10b981');
     showNotification(translate(locale, 'appName'), msg);
-    await tryOpenPopupOrOptions();
+
+    if (!copiedInTab) {
+      await setPendingAction({
+        type: 'copy',
+        url: targetUrl,
+        title,
+        copyText,
+        message: msg,
+        createdAt: Date.now(),
+      });
+      await tryOpenPopupOrOptions();
+    }
   } catch {
     showNotification(
       translate(locale, 'appName'),
@@ -192,15 +289,22 @@ async function quickShortenUrl(rawUrl: string, title?: string, tabId?: number) {
   }
 }
 
+async function syncSidePanelBehavior() {
+  const state = await loadAppState();
+  await applySidePanelActionBehavior(Boolean(state.preferences.openInSidePanel));
+}
+
 if (ext?.runtime?.onInstalled?.addListener) {
   ext.runtime.onInstalled.addListener(() => {
     rebuildContextMenus();
+    void syncSidePanelBehavior();
   });
 }
 
 if (ext?.runtime?.onStartup?.addListener) {
   ext.runtime.onStartup.addListener(() => {
     rebuildContextMenus();
+    void syncSidePanelBehavior();
   });
 }
 
@@ -210,6 +314,18 @@ if (ext?.contextMenus?.onClicked?.addListener) {
       await quickShortenUrl(tab.url, tab.title, tab.id);
     } else if (info.menuItemId === MENU_IDS.SHORTEN_LINK && info.linkUrl) {
       await quickShortenUrl(info.linkUrl, undefined, tab?.id);
+    } else if (info.menuItemId === MENU_IDS.SHORTEN_SELECTION) {
+      const extracted = extractUrlFromSelection(info.selectionText);
+      if (extracted) {
+        await quickShortenUrl(extracted, tab?.title, tab?.id);
+      } else {
+        const state = await loadAppState();
+        const locale = resolveLocale(state.preferences.locale);
+        showNotification(
+          translate(locale, 'appName'),
+          translate(locale, 'urlRequired')
+        );
+      }
     } else if (info.menuItemId === MENU_IDS.CUSTOMIZE_LINK) {
       const targetUrl = info.linkUrl || info.srcUrl || tab?.url;
       if (targetUrl) {
@@ -267,6 +383,7 @@ if (ext?.tabs?.onUpdated?.addListener) {
 }
 
 let lastLocalePref = '';
+let lastOpenInSidePanelPref: boolean | null = null;
 addStorageListener((changes, area) => {
   if (area !== 'local' || !changes[STORAGE_KEY]?.newValue) return;
   const next = changes[STORAGE_KEY].newValue;
@@ -275,6 +392,11 @@ addStorageListener((changes, area) => {
     lastLocalePref = nextLocale;
     rebuildContextMenus();
   }
+  const nextSidePanel = Boolean(next?.preferences?.openInSidePanel);
+  if (nextSidePanel !== lastOpenInSidePanelPref) {
+    lastOpenInSidePanelPref = nextSidePanel;
+    void applySidePanelActionBehavior(nextSidePanel);
+  }
   getActiveTab().then(tab => {
     if (tab?.id !== undefined) {
       updateBadgeForTab(tab.id, tab.url);
@@ -282,5 +404,170 @@ addStorageListener((changes, area) => {
   });
 });
 
-// Initialize menu on worker cold start as well
+// Background watcher for Web Dashboard 1-click login sync (survives Popup close)
+const activeDashboardWatchers = new Map<number, ReturnType<typeof setInterval>>();
+
+function clearDashboardWatcher(tabId: number) {
+  const timer = activeDashboardWatchers.get(tabId);
+  if (timer) {
+    clearInterval(timer);
+    activeDashboardWatchers.delete(tabId);
+  }
+}
+
+async function tabStillExists(tabId: number): Promise<boolean> {
+  if (!ext?.tabs?.get) return true;
+  try {
+    if (isBrowserNamespace) {
+      const t = await ext.tabs.get(tabId);
+      return Boolean(t);
+    }
+    return await new Promise<boolean>(resolve => {
+      const r = ext.tabs.get(tabId, (t: any) => {
+        if (ext.runtime?.lastError || !t) resolve(false);
+        else resolve(true);
+      });
+      if (r && typeof r.then === 'function') {
+        r.then((t: any) => resolve(Boolean(t))).catch(() => resolve(false));
+      }
+    });
+  } catch {
+    return false;
+  }
+}
+
+function startDashboardLoginWatcher(payload: {
+  tabId: number;
+  openerTabId?: number;
+  instanceUrl: string;
+  instanceName?: string;
+  customDomains?: string[];
+  cfAccessClientId?: string;
+  cfAccessClientSecret?: string;
+}) {
+  const { tabId, openerTabId, instanceUrl } = payload;
+  clearDashboardWatcher(tabId);
+
+  let attempts = 0;
+  let busy = false;
+  const MAX_ATTEMPTS = 75;
+
+  const poll = async () => {
+    if (busy) return;
+    busy = true;
+    attempts += 1;
+
+    try {
+      if (attempts > MAX_ATTEMPTS || !(await tabStillExists(tabId))) {
+        clearDashboardWatcher(tabId);
+        return;
+      }
+
+      const probe = await probeDashboardTabToken(tabId);
+      if (!probe) return;
+
+      if (probe.isAuthedWithoutSiteToken) {
+        clearDashboardWatcher(tabId);
+        return;
+      }
+
+      if (!probe.token) return;
+
+      clearDashboardWatcher(tabId);
+
+      const client = new SinkApiClient({
+        url: instanceUrl,
+        token: probe.token,
+        cfAccessClientId: payload.cfAccessClientId,
+        cfAccessClientSecret: payload.cfAccessClientSecret,
+      });
+
+      const verified = await client.probeInstance();
+      await upsertInstance(
+        {
+          name: payload.instanceName?.trim() || getDisplayHost(instanceUrl) || 'Sink',
+          url: instanceUrl,
+          token: probe.token,
+          cfAccessClientId: payload.cfAccessClientId,
+          cfAccessClientSecret: payload.cfAccessClientSecret,
+          customDomains: payload.customDomains || [],
+          discoveredDomains: verified.config?.domains || [],
+          userEmail: verified.verify?.userEmail,
+          isAdmin: verified.verify?.isAdmin,
+          linkProxyEnabled: verified.config?.linkProxyEnabled,
+          legacyMode: verified.legacyMode,
+          lastVerifiedAt: Math.floor(Date.now() / 1000),
+        },
+        true
+      );
+
+      const state = await loadAppState();
+      const locale = resolveLocale(state.preferences.locale);
+      showNotification(
+        translate(locale, 'appName'),
+        `${translate(locale, 'connected')}: ${getDisplayHost(instanceUrl)}`
+      );
+
+      if (openerTabId !== undefined) {
+        await focusTab(openerTabId);
+      }
+    } catch {
+      // Keep waiting until timeout or valid token
+    } finally {
+      busy = false;
+    }
+  };
+
+  void poll();
+  const timer = setInterval(() => {
+    void poll();
+  }, 1200);
+  activeDashboardWatchers.set(tabId, timer);
+}
+
+if (ext?.runtime?.onMessage?.addListener) {
+  ext.runtime.onMessage.addListener((msg: any, _sender: any, sendResponse: any) => {
+    if (msg?.type === 'sink:proxy-fetch' && typeof msg.url === 'string') {
+      fetch(msg.url, {
+        method: msg.method || 'GET',
+        headers: msg.headers || {},
+        body: msg.body,
+        credentials: 'include',
+      })
+        .then(async response => {
+          const text = await response.text();
+          sendResponse?.({
+            ok: response.ok,
+            status: response.status,
+            contentType: response.headers.get('content-type') || '',
+            text,
+          });
+        })
+        .catch((err: unknown) => {
+          sendResponse?.({
+            networkError: err instanceof Error ? err.message : 'Network error',
+          });
+        });
+      return true;
+    }
+    if (
+      msg?.type === 'sink:watch-dashboard-login' &&
+      typeof msg.tabId === 'number' &&
+      typeof msg.instanceUrl === 'string'
+    ) {
+      startDashboardLoginWatcher(msg);
+      sendResponse?.({ ok: true });
+      return false;
+    }
+    if (msg?.type === 'sink:cancel-dashboard-watch' && typeof msg.tabId === 'number') {
+      clearDashboardWatcher(msg.tabId);
+      sendResponse?.({ ok: true });
+      return false;
+    }
+    return false;
+  });
+}
+
+// Initialize menu and side panel behavior on worker cold start as well
 rebuildContextMenus();
+void syncSidePanelBehavior();

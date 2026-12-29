@@ -364,49 +364,39 @@ export const QRStudioPanel = ({
     return list;
   }, [instance, links, selectedSlugs, batchCustomText]);
 
-  const reliabilityClass =
-    diagnostics.scanReliability === 'low_contrast'
-      ? 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300'
-      : diagnostics.scanReliability === 'good'
-        ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-        : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300';
-
   return (
-    <div className='space-y-3'>
-      {/* Mode Switch */}
+    <div className='space-y-2.5'>
+      {/* Mode Switch (combined inline with templates on compact 2-mode bar to save vertical space) */}
       {!lockedContent && (
-        <div
-          className={`grid gap-1 rounded-xl bg-zinc-200/70 p-1 dark:bg-zinc-800/80 ${
-            showBatchTab ? 'grid-cols-3' : 'grid-cols-2'
-          }`}
-        >
-          {(
-            [
-              { id: 'generate', label: t('qrGenerateTab') },
-              { id: 'decode', label: t('qrDecodeTab') },
-              ...(showBatchTab ? [{ id: 'batch', label: t('qrBatchTab') }] : []),
-            ] as { id: 'generate' | 'decode' | 'batch'; label: string }[]
-          ).map(item => (
-            <button
-              key={item.id}
-              type='button'
-              onClick={() => setMode(item.id)}
-              className={`rounded-lg px-2 py-1 text-xs font-medium transition-colors ${
-                mode === item.id
-                  ? 'bg-white text-zinc-900 shadow-sm dark:bg-zinc-900 dark:text-zinc-100'
-                  : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400'
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-      )}
+        <div className='flex flex-wrap items-center justify-between gap-1.5'>
+          <div
+            className={`grid gap-1 rounded-xl bg-zinc-200/70 p-0.5 dark:bg-zinc-800/80 ${
+              showBatchTab ? 'w-full grid-cols-3 p-1' : 'inline-grid grid-cols-2'
+            }`}
+          >
+            {(
+              [
+                { id: 'generate', label: t('qrGenerateTab') },
+                { id: 'decode', label: t('qrDecodeTab') },
+                ...(showBatchTab ? [{ id: 'batch', label: t('qrBatchTab') }] : []),
+              ] as { id: 'generate' | 'decode' | 'batch'; label: string }[]
+            ).map(item => (
+              <button
+                key={item.id}
+                type='button'
+                onClick={() => setMode(item.id)}
+                className={`rounded-lg px-2.5 py-1 text-xs font-medium ${
+                  mode === item.id
+                    ? 'bg-white text-zinc-900 shadow-sm dark:bg-zinc-900 dark:text-zinc-100'
+                    : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-400'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
 
-      {mode === 'generate' && (
-        <div className='space-y-3'>
-          {/* Template Selector */}
-          {!lockedContent && (
+          {mode === 'generate' && !showBatchTab && (
             <div className='flex flex-wrap gap-1'>
               {(
                 [
@@ -422,7 +412,40 @@ export const QRStudioPanel = ({
                   key={item.id}
                   type='button'
                   onClick={() => setTpl(item.id)}
-                  className={`rounded-md px-2 py-1 text-[11px] font-medium transition-colors ${
+                  className={`rounded-md px-2 py-1 text-[11px] font-medium ${
+                    tpl === item.id
+                      ? 'bg-zinc-900 text-white dark:bg-emerald-600'
+                      : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {mode === 'generate' && (
+        <div className='space-y-2.5'>
+          {/* Template Selector (separate row only when 3-tab Batch mode is shown) */}
+          {!lockedContent && showBatchTab && (
+            <div className='flex flex-wrap gap-1'>
+              {(
+                [
+                  { id: 'url', label: t('qrTplUrl') },
+                  { id: 'text', label: t('qrTplText') },
+                  { id: 'wifi', label: t('qrTplWifi') },
+                  { id: 'vcard', label: t('qrTplVcard') },
+                  { id: 'email', label: t('qrTplEmail') },
+                  { id: 'sms', label: t('qrTplSms') },
+                ] as const
+              ).map(item => (
+                <button
+                  key={item.id}
+                  type='button'
+                  onClick={() => setTpl(item.id)}
+                  className={`rounded-md px-2 py-1 text-[11px] font-medium ${
                     tpl === item.id
                       ? 'bg-zinc-900 text-white dark:bg-emerald-600'
                       : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300'
@@ -438,16 +461,42 @@ export const QRStudioPanel = ({
           {!lockedContent && (
             <div className='space-y-1.5'>
               {tpl === 'url' && (
-                <input
-                  type='url'
-                  value={urlValue}
-                  onInput={e => {
-                    setUrlValue((e.target as HTMLInputElement).value);
-                    setShortenedFlag(false);
-                  }}
-                  placeholder={t('destinationPlaceholder')}
-                  className='sink-input font-mono text-xs'
-                />
+                <div className='flex items-center gap-1.5'>
+                  <input
+                    type='url'
+                    value={urlValue}
+                    onInput={e => {
+                      setUrlValue((e.target as HTMLInputElement).value);
+                      setShortenedFlag(false);
+                    }}
+                    placeholder={t('destinationPlaceholder')}
+                    className='sink-input flex-1 font-mono text-xs'
+                  />
+                  {instance &&
+                    isHttpUrl(urlValue) &&
+                    urlValue.length > 45 &&
+                    !shortenedFlag && (
+                      <button
+                        type='button'
+                        disabled={shortening}
+                        onClick={handleShortenForQr}
+                        className='inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-medium text-white transition-colors hover:bg-emerald-500 disabled:opacity-50'
+                      >
+                        {shortening ? (
+                          <IconSpinner className='h-3 w-3 animate-spin' />
+                        ) : (
+                          <IconSparkles className='h-3 w-3' />
+                        )}
+                        {t('qrShortenForCleaner')}
+                      </button>
+                    )}
+                  {shortenedFlag && (
+                    <span className='inline-flex shrink-0 items-center gap-1 rounded-lg bg-emerald-50 px-2 py-1.5 text-[11px] font-medium text-emerald-700 ring-1 ring-emerald-200/80 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-800/70'>
+                      <IconCheck className='h-3 w-3' />
+                      {t('qrShortenedBadge')}
+                    </span>
+                  )}
+                </div>
               )}
               {tpl === 'text' && (
                 <textarea
@@ -574,63 +623,22 @@ export const QRStudioPanel = ({
             </div>
           )}
 
-          {/* Live Vector Preview + Hidden HiDPI Canvas */}
-          <div className='flex flex-col items-center rounded-xl border border-zinc-200/80 bg-zinc-100/70 p-3 dark:border-zinc-800 dark:bg-zinc-950/60'>
-            <img
-              src={svgToDataUri(svgMarkup)}
-              alt='QR Preview'
-              className='max-h-[210px] w-auto rounded-lg shadow-sm'
-            />
-            <canvas ref={canvasRef} className='hidden' />
-
-            {/* Scannability Diagnostics Bar */}
-            <div className='mt-2.5 flex flex-wrap items-center justify-center gap-1.5 text-[10px] font-medium'>
-              <span className='rounded bg-white px-1.5 py-0.5 text-zinc-600 tabular-nums shadow-sm dark:bg-zinc-800 dark:text-zinc-300'>
-                {diagnostics.moduleCount}×{diagnostics.moduleCount} · V{diagnostics.version}
-              </span>
-              <span className={`rounded px-1.5 py-0.5 tabular-nums ${reliabilityClass}`}>
-                {diagnostics.contrastRatio}:1 ·{' '}
-                {diagnostics.scanReliability === 'low_contrast'
-                  ? t('qrReliabilityLowContrast')
-                  : diagnostics.density === 'crisp'
-                    ? t('qrDensityCrisp')
-                    : diagnostics.density === 'balanced'
-                      ? t('qrDensityBalanced')
-                      : t('qrDensityDense')}
-              </span>
-              {shortenedFlag && (
-                <span className='inline-flex items-center gap-0.5 rounded bg-emerald-600 px-1.5 py-0.5 text-white'>
-                  <IconCheck className='h-2.5 w-2.5' />
-                  {t('qrShortenedBadge')}
-                </span>
-              )}
+          {/* Responsive 2-Column Split: Pure Square QR Preview (Left) + Aligned Style & Export Card (Right) */}
+          <div className='grid grid-cols-1 items-stretch gap-3 min-[500px]:grid-cols-[196px_minmax(0,1fr)] md:grid-cols-[252px_minmax(0,1fr)]'>
+            {/* Left Column: Pure Square QR Stage (no bottom diagnostic clutter) */}
+            <div className='sink-card flex aspect-square w-full items-center justify-center bg-[#F8FAFC] p-3.5 dark:bg-zinc-950/60'>
+              <img
+                src={svgToDataUri(svgMarkup)}
+                alt='QR Preview'
+                decoding='sync'
+                className='h-full w-full rounded-lg object-contain'
+              />
+              <canvas ref={canvasRef} className='hidden' />
             </div>
 
-            {/* 1-click Shorten URL for cleaner QR */}
-            {!lockedContent &&
-              tpl === 'url' &&
-              instance &&
-              isHttpUrl(urlValue) &&
-              urlValue.length > 45 &&
-              !shortenedFlag && (
-                <button
-                  type='button'
-                  disabled={shortening}
-                  onClick={handleShortenForQr}
-                  className='mt-2 inline-flex items-center gap-1 rounded-full bg-emerald-600 px-3 py-1 text-[11px] font-medium text-white shadow-sm hover:bg-emerald-500 disabled:opacity-50'
-                >
-                  {shortening ? (
-                    <IconSpinner className='h-3 w-3 animate-spin' />
-                  ) : (
-                    <IconSparkles className='h-3 w-3' />
-                  )}
-                  {t('qrShortenForCleaner')}
-                </button>
-              )}
-          </div>
-
-          {/* Style Controls */}
-          <div className='sink-card space-y-2.5 p-3 text-xs'>
+            {/* Right Column: Style Controls + Bottom-Aligned Export Footer */}
+            <div className='sink-card flex flex-col justify-between p-3 text-xs md:p-3.5'>
+              <div className='space-y-2'>
             {/* Presets + Gradient */}
             <div className='flex items-center justify-between gap-2'>
               <span className='text-[11px] font-medium text-zinc-500'>{t('qrTheme')}</span>
@@ -711,6 +719,12 @@ export const QRStudioPanel = ({
                   }
                   className='h-5 w-6 cursor-pointer rounded border border-zinc-200 bg-transparent p-0 dark:border-zinc-700'
                 />
+              )}
+              {diagnostics.scanReliability === 'low_contrast' && (
+                <span className='ml-auto inline-flex items-center gap-0.5 rounded bg-red-100 px-1.5 py-0.5 text-[10px] font-medium text-red-700 dark:bg-red-950/60 dark:text-red-300'>
+                  <IconAlert className='h-2.5 w-2.5' />
+                  {t('qrReliabilityLowContrast')}
+                </span>
               )}
             </div>
 
@@ -861,22 +875,36 @@ export const QRStudioPanel = ({
                 className='sink-input py-1 text-xs'
               />
             )}
-          </div>
+              </div>
 
-          {/* Export Buttons */}
-          <div className='grid grid-cols-3 gap-2'>
-            <button type='button' onClick={handleCopyPng} className='sink-btn-primary text-xs'>
-              <IconCopy className='h-3.5 w-3.5' />
-              {t('qrCopyPng')}
-            </button>
-            <button type='button' onClick={handleDownloadPng} className='sink-btn-secondary'>
-              <IconDownload className='h-3.5 w-3.5' />
-              PNG
-            </button>
-            <button type='button' onClick={handleDownloadSvg} className='sink-btn-secondary'>
-              <IconDownload className='h-3.5 w-3.5' />
-              SVG
-            </button>
+              {/* Export Actions Bar (aligned with bottom of Left QR Square) */}
+              <div className='mt-2.5 flex items-center gap-1.5 border-t border-zinc-100 pt-2.5 dark:border-zinc-800'>
+                <button
+                  type='button'
+                  onClick={handleCopyPng}
+                  className='sink-btn-primary flex-1 whitespace-nowrap py-1.5 text-xs'
+                >
+                  <IconCopy className='h-3.5 w-3.5 shrink-0' />
+                  <span>{t('qrCopyPng')}</span>
+                </button>
+                <button
+                  type='button'
+                  onClick={handleDownloadPng}
+                  className='sink-btn-secondary whitespace-nowrap px-2.5 py-1.5 text-[11px]'
+                >
+                  <IconDownload className='h-3 w-3 shrink-0' />
+                  <span>PNG</span>
+                </button>
+                <button
+                  type='button'
+                  onClick={handleDownloadSvg}
+                  className='sink-btn-secondary whitespace-nowrap px-2.5 py-1.5 text-[11px]'
+                >
+                  <IconDownload className='h-3 w-3 shrink-0' />
+                  <span>SVG</span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

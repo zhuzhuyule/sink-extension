@@ -20,7 +20,8 @@ import type {
   VerifyResponse,
   ViewDataPoint,
 } from '@src/types/sink';
-import { normalizeInstanceUrl } from '@src/util/url';
+import { isExtensionContext, sendRuntimeMessage } from '@src/util/browser';
+import { normalizeInstanceUrl, sanitizeSiteToken } from '@src/util/url';
 
 export type SinkApiErrorCode =
   | 'unauthorized'
@@ -164,6 +165,7 @@ function mapSortParam(sort?: LinkSortOrder): 'newest' | 'oldest' | 'az' | 'za' {
       return 'az';
     case 'za':
       return 'za';
+    case 'mostVisited':
     case 'newest':
     default:
       return 'newest';
@@ -286,6 +288,7 @@ export class SinkApiClient {
   readonly cfAccessClientId?: string;
   readonly cfAccessClientSecret?: string;
   private readonly fetchImpl: typeof fetch;
+  private readonly isCustomFetch: boolean;
 
   constructor(
     instance: Pick<
@@ -295,9 +298,10 @@ export class SinkApiClient {
     fetchImpl?: typeof fetch
   ) {
     this.baseUrl = normalizeInstanceUrl(instance.url);
-    this.token = instance.token;
+    this.token = sanitizeSiteToken(instance.token);
     this.cfAccessClientId = instance.cfAccessClientId?.trim() || undefined;
     this.cfAccessClientSecret = instance.cfAccessClientSecret?.trim() || undefined;
+    this.isCustomFetch = Boolean(fetchImpl);
     this.fetchImpl = fetchImpl ?? fetch;
   }
 
@@ -352,17 +356,92 @@ export class SinkApiClient {
       options.signal.addEventListener('abort', onExternalAbort, { once: true });
     }
 
-    try {
-      const response = await this.fetchImpl(this.buildUrl(path, options?.query), {
+    const targetUrl = this.buildUrl(path, options?.query);
+    const headers = this.buildHeaders(options?.body !== undefined);
+    const serializedBody =
+      options?.body !== undefined ? JSON.stringify(options.body) : undefined;
+    const canUseExtensionFallback =
+      !this.isCustomFetch && isExtensionContext();
+
+    const executeFetch = async (
+      credentials: RequestCredentials
+    ): Promise<{ ok: boolean; status: number; contentType: string; text: string }> => {
+      const response = await this.fetchImpl(targetUrl, {
         method,
-        headers: this.buildHeaders(options?.body !== undefined),
-        body: options?.body !== undefined ? JSON.stringify(options.body) : undefined,
-        credentials: 'omit',
+        headers,
+        body: serializedBody,
+        credentials,
         signal: controller.signal,
       });
+      return {
+        ok: response.ok,
+        status: response.status,
+        contentType: (response.headers.get('content-type') || '').toLowerCase(),
+        text: await response.text(),
+      };
+    };
 
-      const contentType = (response.headers.get('content-type') || '').toLowerCase();
-      const text = await response.text();
+    try {
+      let res: { ok: boolean; status: number; contentType: string; text: string };
+      try {
+        res = await executeFetch('omit');
+      } catch (primaryErr) {
+        if (!canUseExtensionFallback || options?.signal?.aborted || controller.signal.aborted) {
+          throw primaryErr;
+        }
+        try {
+          res = await executeFetch('include');
+        } catch {
+          const proxied = await sendRuntimeMessage<{
+            ok?: boolean;
+            status?: number;
+            contentType?: string;
+            text?: string;
+            networkError?: string;
+          }>({
+            type: 'sink:proxy-fetch',
+            url: targetUrl,
+            method,
+            headers,
+            body: serializedBody,
+          });
+          if (proxied && typeof proxied.status === 'number') {
+            res = {
+              ok: Boolean(proxied.ok),
+              status: proxied.status,
+              contentType: (proxied.contentType || '').toLowerCase(),
+              text: proxied.text || '',
+            };
+          } else {
+            throw primaryErr;
+          }
+        }
+      }
+
+      // If Cloudflare edge / WAF / Access requires browser cookies (e.g. cf_clearance / CF_Authorization), retry with credentials: include
+      if (
+        canUseExtensionFallback &&
+        !options?.signal?.aborted &&
+        (res.status === 401 ||
+          res.status === 403 ||
+          res.contentType.includes('text/html') ||
+          /^\s*<(?:!doctype|html)\b/i.test(res.text))
+      ) {
+        try {
+          const withCreds = await executeFetch('include');
+          if (
+            withCreds.ok &&
+            !withCreds.contentType.includes('text/html') &&
+            !/^\s*<(?:!doctype|html)\b/i.test(withCreds.text)
+          ) {
+            res = withCreds;
+          }
+        } catch {
+          // Keep original response if credentialed retry fails
+        }
+      }
+
+      const { contentType, text } = res;
 
       if (
         contentType.includes('text/html') ||
@@ -371,7 +450,7 @@ export class SinkApiClient {
         throw new SinkApiError(
           'access',
           'Received HTML login page instead of JSON (check URL or Cloudflare Access credentials)',
-          { status: response.status }
+          { status: res.status }
         );
       }
 
@@ -380,42 +459,42 @@ export class SinkApiClient {
         try {
           parsed = JSON.parse(text);
         } catch {
-          if (response.ok) {
+          if (res.ok) {
             throw new SinkApiError('decoding', 'Invalid JSON response from Sink server', {
-              status: response.status,
+              status: res.status,
             });
           }
         }
       }
 
-      if (!response.ok) {
-        const msg = extractErrorMessage(parsed, `HTTP ${response.status}`);
-        if (response.status === 401 || response.status === 403) {
+      if (!res.ok) {
+        const msg = extractErrorMessage(parsed, `HTTP ${res.status}`);
+        if (res.status === 401 || res.status === 403) {
           throw new SinkApiError('unauthorized', msg, {
-            status: response.status,
+            status: res.status,
             detail: msg,
           });
         }
-        if (response.status === 404) {
+        if (res.status === 404) {
           throw new SinkApiError('notFound', msg, {
             status: 404,
             detail: msg,
           });
         }
-        if (response.status === 409) {
+        if (res.status === 409) {
           throw new SinkApiError('conflict', msg, {
             status: 409,
             detail: msg,
           });
         }
-        if (response.status === 429) {
+        if (res.status === 429) {
           throw new SinkApiError('rateLimited', msg, {
             status: 429,
             detail: msg,
           });
         }
         throw new SinkApiError('httpStatus', msg, {
-          status: response.status,
+          status: res.status,
           detail: msg,
         });
       }

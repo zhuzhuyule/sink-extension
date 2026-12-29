@@ -1,4 +1,4 @@
-import { SETTING, STORAGE_KEY } from '@src/constant';
+import { SETTING, STORAGE_KEY, SYNC_SNAPSHOT_KEY } from '@src/constant';
 import type {
   AppStorageState,
   ExtensionPreferences,
@@ -6,15 +6,21 @@ import type {
   SinkInstance,
   SinkLink,
 } from '@src/types/sink';
-import { storageGet, storageSet } from '@src/util/browser';
+import { isExtensionContext, storageGet, storageSet } from '@src/util/browser';
 import { getDisplayHost, normalizeInstanceUrl } from '@src/util/url';
 
 export const DEFAULT_PREFERENCES: ExtensionPreferences = {
   locale: 'auto',
-  theme: 'system',
+  theme: 'light',
   autoCopyOnCreate: true,
   autoCleanTracking: false,
   showTabBadge: true,
+  openInSidePanel: false,
+  linksViewMode: 'table',
+  popupLinksViewMode: 'table',
+  popupLinksSort: 'newest',
+  autoShowInlineQr: true,
+  pinnedSlugsByInstance: {},
   defaultCopyFormat: 'url',
   defaultDomainByInstance: {},
   utmPresets: [
@@ -58,6 +64,9 @@ function mergePreferences(
     defaultDomainByInstance: {
       ...(raw?.defaultDomainByInstance || {}),
     },
+    pinnedSlugsByInstance: {
+      ...(raw?.pinnedSlugsByInstance || {}),
+    },
     utmPresets: Array.isArray(raw?.utmPresets)
       ? raw.utmPresets
       : DEFAULT_PREFERENCES.utmPresets,
@@ -84,6 +93,37 @@ function readLegacyLocalStorageLinks(): SinkLink[] {
   }
 }
 
+function writeSyncStateSnapshot(state: AppStorageState): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(SYNC_SNAPSHOT_KEY, JSON.stringify(state));
+  } catch {
+    // Ignore quota or private-mode localStorage errors
+  }
+}
+
+export function readSyncStateSnapshot(): AppStorageState | null {
+  if (typeof localStorage === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(SYNC_SNAPSHOT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<AppStorageState>;
+    if (!parsed || parsed.version !== 2 || !Array.isArray(parsed.instances)) {
+      return null;
+    }
+    return {
+      version: 2,
+      instances: parsed.instances,
+      activeInstanceId: parsed.activeInstanceId ?? parsed.instances[0]?.id ?? null,
+      linksCache: parsed.linksCache || {},
+      preferences: mergePreferences(parsed.preferences),
+      pendingAction: parsed.pendingAction ?? null,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function loadAppState(): Promise<AppStorageState> {
   const result = await storageGet<Record<string, unknown>>([
     STORAGE_KEY,
@@ -92,7 +132,7 @@ export async function loadAppState(): Promise<AppStorageState> {
   const existing = result[STORAGE_KEY] as Partial<AppStorageState> | undefined;
 
   if (existing && existing.version === 2 && Array.isArray(existing.instances)) {
-    return {
+    const hydrated: AppStorageState = {
       version: 2,
       instances: existing.instances,
       activeInstanceId: existing.activeInstanceId ?? existing.instances[0]?.id ?? null,
@@ -100,6 +140,8 @@ export async function loadAppState(): Promise<AppStorageState> {
       preferences: mergePreferences(existing.preferences),
       pendingAction: existing.pendingAction ?? null,
     };
+    writeSyncStateSnapshot(hydrated);
+    return hydrated;
   }
 
   // Seamless migration from v0.0.5 `setting_key` + `localStorage.cachedLinks`
@@ -125,6 +167,15 @@ export async function loadAppState(): Promise<AppStorageState> {
     }
 
     await saveAppState(state);
+    return state;
+  }
+
+  if (!isExtensionContext()) {
+    const snap = readSyncStateSnapshot();
+    if (snap) {
+      await storageSet({ [STORAGE_KEY]: snap });
+      return snap;
+    }
   }
 
   return state;
@@ -144,6 +195,7 @@ export async function saveAppState(state: AppStorageState): Promise<AppStorageSt
     pendingAction: state.pendingAction ?? null,
   };
   await storageSet({ [STORAGE_KEY]: normalized });
+  writeSyncStateSnapshot(normalized);
   return normalized;
 }
 

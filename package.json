@@ -1,6 +1,6 @@
 {
   "name": "sink-extension",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "Chrome extension for your Sink.",
   "license": "MIT",
   "repository": {
@@ -12,6 +12,7 @@
     "build:chrome": "TARGET=chrome vite build",
     "build:firefox": "TARGET=firefox vite build",
     "build:all": "pnpm build:chrome && pnpm build:firefox",
+    "pack:release": "pnpm build:all && node scripts/pack-release.mjs",
     "dev": "nodemon",
     "typecheck": "tsc --noEmit",
     "test": "jest",

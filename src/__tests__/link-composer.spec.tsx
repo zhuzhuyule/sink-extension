@@ -118,4 +118,52 @@ describe('LinkComposer edit state regression tests', () => {
       expect(input.value).toBe('https://new-tab.example.com');
     });
   });
+
+  it('hydrates edit fields synchronously on Frame 0 and exits edit mode when editingLink clears to null', async () => {
+    const { rerender } = render(
+      <Provider>
+        <LinkComposer
+          instance={instanceA}
+          existingLinks={[linkFromA]}
+          initialUrl='https://current-tab.example.com'
+          editingLink={linkFromA}
+          compact
+          onSaved={jest.fn()}
+          onOpenQr={jest.fn()}
+        />
+      </Provider>
+    );
+
+    // Synchronous Frame-0 assertions (no waitFor needed)
+    expect(screen.getByText('Save Changes')).toBeTruthy();
+    const urlInput = screen.getByPlaceholderText(
+      'https://example.com/long-url'
+    ) as HTMLInputElement;
+    expect(urlInput.value).toBe(linkFromA.url);
+    const slugInput = screen.getByPlaceholderText(
+      'Leave empty to auto-generate'
+    ) as HTMLInputElement;
+    expect(slugInput.value).toBe(linkFromA.slug);
+
+    // Clearing editingLink prop returns composer to create mode with initialUrl
+    rerender(
+      <Provider>
+        <LinkComposer
+          instance={instanceA}
+          existingLinks={[linkFromA]}
+          initialUrl='https://current-tab.example.com'
+          editingLink={null}
+          compact
+          onSaved={jest.fn()}
+          onOpenQr={jest.fn()}
+        />
+      </Provider>
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByText('Save Changes')).toBeNull();
+      expect(screen.getByText('Create & Copy')).toBeTruthy();
+      expect(urlInput.value).toBe('https://current-tab.example.com');
+    });
+  });
 });

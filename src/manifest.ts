@@ -9,6 +9,7 @@ export function createManifest(target: BrowserTarget = 'chrome'): ManifestType {
     name: '__MSG_extName__',
     version: packageJson.version,
     description: '__MSG_extDescription__',
+    homepage_url: 'https://github.com/zhuzhuyule/sink-extension',
     default_locale: 'en',
     options_ui: {
       page: 'src/options/index.html',
@@ -39,7 +40,7 @@ export function createManifest(target: BrowserTarget = 'chrome'): ManifestType {
   if (target === 'firefox') {
     return {
       ...common,
-      permissions: ['storage', 'tabs', 'contextMenus', 'notifications'],
+      permissions: ['storage', 'activeTab', 'scripting', 'contextMenus', 'notifications'],
       background: {
         scripts: ['src/background/index.js'],
         type: 'module',
@@ -62,7 +63,8 @@ export function createManifest(target: BrowserTarget = 'chrome'): ManifestType {
     ...common,
     permissions: [
       'storage',
-      'tabs',
+      'activeTab',
+      'scripting',
       'contextMenus',
       'sidePanel',
       'notifications',

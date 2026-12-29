@@ -46,7 +46,15 @@ export interface LinkPayload {
 }
 
 export type LinkStatusFilter = 'active' | 'expired' | 'all';
-export type LinkSortOrder = 'newest' | 'oldest' | 'az' | 'za' | 'slugLength';
+export type LinkSortOrder =
+  | 'newest'
+  | 'oldest'
+  | 'mostVisited'
+  | 'az'
+  | 'za'
+  | 'slugLength';
+export type LinksViewMode = 'table' | 'card';
+export type PopupLinksViewMode = 'table' | 'chip' | 'card';
 
 export interface LinkListResponse {
   links: SinkLink[];
@@ -190,6 +198,12 @@ export interface ExtensionPreferences {
   autoCopyOnCreate: boolean;
   autoCleanTracking: boolean;
   showTabBadge: boolean;
+  openInSidePanel: boolean;
+  linksViewMode: LinksViewMode;
+  popupLinksViewMode: PopupLinksViewMode;
+  popupLinksSort: LinkSortOrder;
+  autoShowInlineQr: boolean;
+  pinnedSlugsByInstance: Record<string, string[]>;
   defaultCopyFormat: CopyFormat;
   defaultDomainByInstance: Record<string, string>;
   utmPresets: UtmPreset[];

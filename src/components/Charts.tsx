@@ -1,5 +1,7 @@
-import { useState } from 'preact/hooks';
+import { useMemo, useState } from 'preact/hooks';
 import type { HeatmapRow, MetricRow, ViewDataPoint } from '@src/types/sink';
+
+let chartGradientSeq = 0;
 
 interface SparklineProps {
   data: ViewDataPoint[];
@@ -113,6 +115,7 @@ export const TrendAreaChart = ({
   height = 220,
 }: TrendAreaChartProps) => {
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const gradId = useMemo(() => `sink-area-grad-${++chartGradientSeq}`, []);
   if (!data.length) {
     return (
       <div
@@ -161,6 +164,7 @@ export const TrendAreaChart = ({
   const labelStride = Math.max(1, Math.ceil(data.length / 7));
   const hovered = hoverIdx !== null ? visitPts[hoverIdx] : null;
   const hoveredVisitor = hoverIdx !== null ? visitorPts[hoverIdx] : null;
+  const tooltipOnRight = hoverIdx !== null && hoverIdx < data.length * 0.45;
 
   return (
     <div className='relative w-full'>
@@ -180,6 +184,12 @@ export const TrendAreaChart = ({
         className='w-full'
         onMouseLeave={() => setHoverIdx(null)}
       >
+        <defs>
+          <linearGradient id={gradId} x1='0' y1='0' x2='0' y2='1'>
+            <stop offset='0%' stopColor='#10b981' stopOpacity='0.22' />
+            <stop offset='100%' stopColor='#10b981' stopOpacity='0.01' />
+          </linearGradient>
+        </defs>
         {gridLevels.map(lvl => {
           const y = padT + chartH * (1 - lvl);
           return (
@@ -204,7 +214,7 @@ export const TrendAreaChart = ({
           );
         })}
 
-        <path d={visitArea} className='fill-emerald-500/12 dark:fill-emerald-400/12' />
+        <path d={visitArea} fill={`url(#${gradId})`} />
         <path
           d={visitLine}
           fill='none'
@@ -280,7 +290,11 @@ export const TrendAreaChart = ({
       </svg>
 
       {hovered && (
-        <div className='pointer-events-none absolute left-12 top-0 rounded-lg border border-zinc-200 bg-white/95 px-2.5 py-1.5 text-xs shadow-md dark:border-zinc-700 dark:bg-zinc-900/95'>
+        <div
+          className={`pointer-events-none absolute top-0 rounded-lg border border-zinc-200 bg-white/95 px-2.5 py-1.5 text-xs shadow-md dark:border-zinc-700 dark:bg-zinc-900/95 ${
+            tooltipOnRight ? 'right-4' : 'left-14'
+          }`}
+        >
           <div className='font-medium text-zinc-700 dark:text-zinc-200'>{hovered.d.time}</div>
           <div className='mt-0.5 flex items-center gap-3 tabular-nums'>
             <span className='text-emerald-600 dark:text-emerald-400'>
@@ -384,6 +398,7 @@ interface MetricBarListProps {
   title: string;
   rows: MetricRow[];
   emptyLabel: string;
+  activeItem?: string;
   onItemClick?: (name: string) => void;
 }
 
@@ -391,6 +406,7 @@ export const MetricBarList = ({
   title,
   rows,
   emptyLabel,
+  activeItem,
   onItemClick,
 }: MetricBarListProps) => {
   const total = rows.reduce((sum, r) => sum + r.count, 0) || 1;
@@ -405,20 +421,26 @@ export const MetricBarList = ({
         <div className='py-6 text-center text-xs text-zinc-400'>{emptyLabel}</div>
       ) : (
         <div className='space-y-1.5'>
-          {rows.slice(0, 8).map(row => {
+          {rows.slice(0, 12).map(row => {
             const pct = Math.round((row.count / total) * 100);
             const barW = Math.max(4, Math.round((row.count / max) * 100));
             const displayName = row.name || '(direct)';
+            const cleanName = row.name.replace(/^\/+/, '');
+            const isActive = Boolean(activeItem && cleanName === activeItem);
             return (
               <div
                 key={displayName}
                 onClick={() => onItemClick?.(row.name)}
                 className={`group relative overflow-hidden rounded-md px-2 py-1 text-xs ${
+                  isActive
+                    ? 'bg-emerald-50/90 ring-1 ring-emerald-500/40 dark:bg-emerald-950/40 dark:ring-emerald-500/40'
+                    : ''
+                } ${
                   onItemClick ? 'cursor-pointer hover:bg-zinc-100 dark:hover:bg-zinc-800/70' : ''
                 }`}
               >
                 <div
-                  className='absolute inset-y-0 left-0 bg-emerald-500/10 transition-all dark:bg-emerald-400/10'
+                  className='absolute inset-y-0 left-0 bg-emerald-500/10 transition-[width] duration-200 ease-out dark:bg-emerald-400/10'
                   style={{ width: `${barW}%` }}
                 />
                 <div className='relative flex items-center justify-between gap-2'>

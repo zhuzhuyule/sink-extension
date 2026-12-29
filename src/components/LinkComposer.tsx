@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { useI18n } from '@src/i18n';
 import {
   computeRangeTimestamps,
@@ -15,7 +15,7 @@ import type {
   UtmParams,
   ViewDataPoint,
 } from '@src/types/sink';
-import { copyToClipboard } from '@src/util';
+import { copyBlobToClipboard, copyToClipboard } from '@src/util';
 import {
   applyUtmParams,
   buildShortUrl,
@@ -26,7 +26,8 @@ import {
   getDisplayHost,
   isHttpUrl,
 } from '@src/util/url';
-import { DEFAULT_QR_OPTIONS, renderQrSvg } from '@src/util/qr-engine';
+import { DEFAULT_QR_OPTIONS, renderQrCanvas, renderQrSvg } from '@src/util/qr-engine';
+import { AnimatedCollapse } from './AnimatedCollapse';
 import { Favicon } from './Favicon';
 import { SparklineChart } from './Charts';
 import {
@@ -66,6 +67,7 @@ interface LinkComposerProps {
   onSaved: (link: SinkLink, mode: 'create' | 'edit') => void;
   onCancelEdit?: () => void;
   onOpenQr: (text: string, label?: string) => void;
+  onCustomizeQr?: (url: string) => void;
 }
 
 type GroupKey = 'tags' | 'exp' | 'utm' | 'og' | 'routing';
@@ -86,6 +88,33 @@ function computeInitialUrl(rawUrl: string, autoClean: boolean): string {
   return rawUrl;
 }
 
+function deriveOpenGroups(link: SinkLink | null): Record<GroupKey, boolean> {
+  if (!link) {
+    return {
+      tags: false,
+      exp: false,
+      utm: false,
+      og: false,
+      routing: false,
+    };
+  }
+  return {
+    tags: Boolean((link.tags && link.tags.length > 0) || link.comment),
+    exp: Boolean(link.expiration || link.password),
+    utm: Object.values(extractUtmParams(link.url)).some(Boolean),
+    og: Boolean(link.title || link.description || link.image || link.disableOg),
+    routing: Boolean(
+      link.cloaking ||
+        link.redirectWithQuery ||
+        link.proxy ||
+        link.unsafe ||
+        link.apple ||
+        link.google ||
+        (link.geo && Object.keys(link.geo).length > 0)
+    ),
+  };
+}
+
 export const LinkComposer = ({
   instance,
   existingLinks,
@@ -102,7 +131,16 @@ export const LinkComposer = ({
   const { t, locale } = useI18n();
   const { state, updatePreferences } = useAppState();
   const { showToast } = useToast();
-  const client = useMemo(() => new SinkApiClient(instance), [instance]);
+  const client = useMemo(
+    () => new SinkApiClient(instance),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      instance.url,
+      instance.token,
+      instance.cfAccessClientId,
+      instance.cfAccessClientSecret,
+    ]
+  );
   const domains = useMemo(() => getInstanceDomains(instance), [instance]);
   const defaultDomain = state.preferences.defaultDomainByInstance[instance.id] || '';
 
@@ -112,41 +150,52 @@ export const LinkComposer = ({
   const [url, setUrl] = useState(() =>
     editingLink ? editingLink.url : computeInitialUrl(initialUrl, autoCleanOnInit)
   );
-  const [slug, setSlug] = useState('');
-  const [domain, setDomain] = useState(defaultDomain);
-  const [tags, setTags] = useState<string[]>([]);
+  const [slug, setSlug] = useState(() => editingLink?.slug || '');
+  const [domain, setDomain] = useState(() =>
+    editingLink ? editingLink.domain || '' : defaultDomain
+  );
+  const [tags, setTags] = useState<string[]>(() => editingLink?.tags || []);
   const [tagInput, setTagInput] = useState('');
-  const [comment, setComment] = useState('');
-  const [expPreset, setExpPreset] = useState<'never' | '1h' | '24h' | '7d' | '30d' | 'custom'>('never');
-  const [expCustom, setExpCustom] = useState('');
-  const [password, setPassword] = useState('');
+  const [comment, setComment] = useState(() => editingLink?.comment || '');
+  const [expPreset, setExpPreset] = useState<'never' | '1h' | '24h' | '7d' | '30d' | 'custom'>(
+    () => (editingLink?.expiration ? 'custom' : 'never')
+  );
+  const [expCustom, setExpCustom] = useState(() =>
+    editingLink?.expiration ? toDatetimeLocalValue(editingLink.expiration) : ''
+  );
+  const [password, setPassword] = useState(() => editingLink?.password || '');
 
   const [utm, setUtm] = useState<UtmParams>(() =>
     extractUtmParams(editingLink ? editingLink.url : initialUrl)
   );
   const [newPresetName, setNewPresetName] = useState('');
 
-  const [ogTitle, setOgTitle] = useState('');
-  const [ogDesc, setOgDesc] = useState('');
-  const [ogImage, setOgImage] = useState('');
-  const [disableOg, setDisableOg] = useState(false);
+  const [ogTitle, setOgTitle] = useState(() => editingLink?.title || '');
+  const [ogDesc, setOgDesc] = useState(() => editingLink?.description || '');
+  const [ogImage, setOgImage] = useState(() => editingLink?.image || '');
+  const [disableOg, setDisableOg] = useState(() => Boolean(editingLink?.disableOg));
 
-  const [cloaking, setCloaking] = useState(false);
-  const [redirectWithQuery, setRedirectWithQuery] = useState(false);
-  const [proxy, setProxy] = useState(false);
-  const [unsafe, setUnsafe] = useState(false);
-  const [apple, setApple] = useState('');
-  const [google, setGoogle] = useState('');
-  const [geoRows, setGeoRows] = useState<{ country: string; url: string }[]>([]);
+  const [cloaking, setCloaking] = useState(() => Boolean(editingLink?.cloaking));
+  const [redirectWithQuery, setRedirectWithQuery] = useState(() =>
+    Boolean(editingLink?.redirectWithQuery)
+  );
+  const [proxy, setProxy] = useState(() => Boolean(editingLink?.proxy));
+  const [unsafe, setUnsafe] = useState(() => Boolean(editingLink?.unsafe));
+  const [apple, setApple] = useState(() => editingLink?.apple || '');
+  const [google, setGoogle] = useState(() => editingLink?.google || '');
+  const [geoRows, setGeoRows] = useState<{ country: string; url: string }[]>(() =>
+    editingLink?.geo
+      ? Object.entries(editingLink.geo).map(([country, target]) => ({
+          country,
+          url: target,
+        }))
+      : []
+  );
 
-  const [openGroups, setOpenGroups] = useState<Record<GroupKey, boolean>>({
-    tags: false,
-    exp: false,
-    utm: false,
-    og: false,
-    routing: false,
-  });
-  const [showAdvanced, setShowAdvanced] = useState(!compact);
+  const [openGroups, setOpenGroups] = useState<Record<GroupKey, boolean>>(() =>
+    deriveOpenGroups(editingLink)
+  );
+  const [showAdvanced, setShowAdvanced] = useState(() => Boolean(editingLink) || !compact);
 
   const [submitting, setSubmitting] = useState(false);
   const [aiSlugLoading, setAiSlugLoading] = useState(false);
@@ -155,6 +204,7 @@ export const LinkComposer = ({
   const [savedResult, setSavedResult] = useState<{ link: SinkLink; shortUrl: string } | null>(null);
 
   const [matchedLinks, setMatchedLinks] = useState<SinkLink[]>([]);
+  const [matchStatsLoading, setMatchStatsLoading] = useState(false);
   const [matchStats, setMatchStats] = useState<{
     counters: LinkCounters | null;
     views: ViewDataPoint[];
@@ -164,8 +214,10 @@ export const LinkComposer = ({
     editingLink ? '' : `${instance.id}|${initialUrl}`
   );
   const lastInstanceIdRef = useRef<string>(instance.id);
+  const prevEditingLinkRef = useRef<SinkLink | null>(editingLink);
   const userEditedUrlRef = useRef<boolean>(false);
   const lastSubmittedRef = useRef<string>('');
+  const inlineQrCanvasRef = useRef<HTMLCanvasElement>(null);
 
   const hydrateFromLink = (link: SinkLink) => {
     userEditedUrlRef.current = false;
@@ -202,6 +254,7 @@ export const LinkComposer = ({
           }))
         : []
     );
+    setOpenGroups(deriveOpenGroups(link));
     setShowAdvanced(true);
     setSavedResult(null);
     setError(null);
@@ -227,12 +280,15 @@ export const LinkComposer = ({
     setApple('');
     setGoogle('');
     setGeoRows([]);
+    setOpenGroups(deriveOpenGroups(null));
+    setShowAdvanced(!compact);
     setSavedResult(null);
     setError(null);
   };
 
   const handleCancelEdit = () => {
     const wasPropEdit = Boolean(editingLink);
+    prevEditingLinkRef.current = null;
     userEditedUrlRef.current = false;
     resetEditFields();
     if (wasPropEdit) {
@@ -244,11 +300,12 @@ export const LinkComposer = ({
     onCancelEdit?.();
   };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const instanceChanged = lastInstanceIdRef.current !== instance.id;
     if (instanceChanged) {
       const nextUrl = computeInitialUrl(initialUrl, autoCleanOnInit);
       lastInstanceIdRef.current = instance.id;
+      prevEditingLinkRef.current = null;
       initializedRef.current = `${instance.id}|${initialUrl}`;
       userEditedUrlRef.current = false;
       resetEditFields();
@@ -259,7 +316,25 @@ export const LinkComposer = ({
     }
 
     if (editingLink) {
-      hydrateFromLink(editingLink);
+      if (
+        prevEditingLinkRef.current?.id !== editingLink.id ||
+        prevEditingLinkRef.current?.slug !== editingLink.slug ||
+        prevEditingLinkRef.current?.updatedAt !== editingLink.updatedAt
+      ) {
+        hydrateFromLink(editingLink);
+      }
+      prevEditingLinkRef.current = editingLink;
+      return;
+    }
+
+    if (prevEditingLinkRef.current) {
+      prevEditingLinkRef.current = null;
+      userEditedUrlRef.current = false;
+      const nextUrl = computeInitialUrl(initialUrl, autoCleanOnInit);
+      initializedRef.current = `${instance.id}|${initialUrl}`;
+      resetEditFields();
+      setUrl(nextUrl);
+      setUtm(extractUtmParams(nextUrl));
       return;
     }
 
@@ -277,7 +352,7 @@ export const LinkComposer = ({
     setUrl(nextUrl);
     setUtm(extractUtmParams(nextUrl));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editingLink?.id, editingLink?.slug, instance.id, initialUrl]);
+  }, [editingLink?.id, editingLink?.slug, editingLink?.updatedAt, instance.id, initialUrl]);
 
   // Duplicate URL detection (local instant + remote check)
   useEffect(() => {
@@ -314,10 +389,12 @@ export const LinkComposer = ({
   const topMatch = matchedLinks[0] || null;
   useEffect(() => {
     if (!topMatch) {
+      setMatchStatsLoading(false);
       setMatchStats({ counters: null, views: [] });
       return;
     }
     let cancelled = false;
+    setMatchStatsLoading(true);
     const { startAt, endAt, unit } = computeRangeTimestamps('last7d');
     Promise.allSettled([
       client.getCounters({ ids: [topMatch.id], slug: topMatch.slug }),
@@ -331,6 +408,7 @@ export const LinkComposer = ({
             : null,
         views: viewsRes.status === 'fulfilled' ? viewsRes.value : [],
       });
+      setMatchStatsLoading(false);
     });
     return () => {
       cancelled = true;
@@ -586,6 +664,49 @@ export const LinkComposer = ({
 
   const shortPreviewHost = getDisplayHost(instance.url, domain || undefined);
 
+  const inlineQrTargetUrl = useMemo(() => {
+    if (savedResult) {
+      return savedResult.shortUrl;
+    }
+    if (!isEdit && topMatch) {
+      return buildShortUrl(instance.url, topMatch.slug, topMatch.domain);
+    }
+    if (slug.trim() && isHttpUrl(url)) {
+      return buildShortUrl(instance.url, slug.trim(), domain || undefined);
+    }
+    return url.trim();
+  }, [savedResult, isEdit, topMatch, instance.url, slug, domain, url]);
+
+  const inlineQrEnabled = Boolean(state.preferences.autoShowInlineQr);
+  const showInlineQrSlot = Boolean(compact && inlineQrEnabled);
+
+  const inlineQrSvg = useMemo(() => {
+    if (!isHttpUrl(inlineQrTargetUrl)) return '';
+    return renderQrSvg(inlineQrTargetUrl, {
+      ...DEFAULT_QR_OPTIONS,
+      logoMode: 'sink',
+      margin: 1,
+    });
+  }, [inlineQrTargetUrl]);
+
+  const handleCopyInlineQrPng = async () => {
+    const canvas = inlineQrCanvasRef.current;
+    if (!canvas || !isHttpUrl(inlineQrTargetUrl)) return;
+    await renderQrCanvas(canvas, inlineQrTargetUrl, {
+      ...DEFAULT_QR_OPTIONS,
+      logoMode: 'sink',
+      margin: 2,
+    });
+    const blob = await new Promise<Blob | null>(resolve =>
+      canvas.toBlob(b => resolve(b), 'image/png')
+    );
+    if (blob && (await copyBlobToClipboard(blob))) {
+      showToast(t('qrPngCopied'), 'success');
+    } else {
+      showToast(t('qrPngCopyFailed'), 'info');
+    }
+  };
+
   return (
     <form
       onSubmit={handleSubmit}
@@ -599,26 +720,29 @@ export const LinkComposer = ({
     >
       {/* Saved / Created Success Banner */}
       {savedResult && (
-        <div className='rounded-xl border border-emerald-200 bg-emerald-50/90 p-3 dark:border-emerald-800/70 dark:bg-emerald-950/35'>
+        <div className='rounded-xl border border-emerald-200 bg-emerald-50/90 p-2.5 dark:border-emerald-800/70 dark:bg-emerald-950/35'>
           <div className='flex items-center gap-3'>
-            <button
-              type='button'
-              onClick={() => onOpenQr(savedResult.shortUrl, savedResult.link.slug)}
-              title={t('qrCode')}
-              className='shrink-0 overflow-hidden rounded-lg border border-emerald-200 bg-white p-0.5 shadow-sm transition-transform hover:scale-105'
-            >
-              <img
-                src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(
-                  renderQrSvg(savedResult.shortUrl, {
-                    ...DEFAULT_QR_OPTIONS,
-                    logoMode: 'sink',
-                    margin: 1,
-                  })
-                )}`}
-                alt='QR'
-                className='h-12 w-12'
-              />
-            </button>
+            {!showInlineQrSlot && (
+              <button
+                type='button'
+                onClick={() => onOpenQr(savedResult.shortUrl, savedResult.link.slug)}
+                title={t('qrCode')}
+                className='shrink-0 overflow-hidden rounded-lg border border-emerald-200 bg-white p-0.5 shadow-sm transition-transform hover:scale-105'
+              >
+                <img
+                  src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(
+                    renderQrSvg(savedResult.shortUrl, {
+                      ...DEFAULT_QR_OPTIONS,
+                      logoMode: 'sink',
+                      margin: 1,
+                    })
+                  )}`}
+                  alt='QR'
+                  decoding='sync'
+                  className='h-12 w-12'
+                />
+              </button>
+            )}
             <div className='min-w-0 flex-1'>
               <div className='flex items-center gap-1.5'>
                 <span className='inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white'>
@@ -672,33 +796,36 @@ export const LinkComposer = ({
       {!isEdit && topMatch && !savedResult && (
         <div className='rounded-xl border border-sky-200 bg-sky-50/80 p-2.5 dark:border-sky-800/60 dark:bg-sky-950/30'>
           <div className='flex items-center gap-2.5'>
-            <button
-              type='button'
-              onClick={() =>
-                onOpenQr(
-                  buildShortUrl(instance.url, topMatch.slug, topMatch.domain),
-                  topMatch.slug
-                )
-              }
-              title={t('qrCode')}
-              className='shrink-0 overflow-hidden rounded-lg border border-sky-200 bg-white p-0.5 shadow-sm transition-transform hover:scale-105'
-            >
-              <img
-                src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(
-                  renderQrSvg(
+            {!showInlineQrSlot && (
+              <button
+                type='button'
+                onClick={() =>
+                  onOpenQr(
                     buildShortUrl(instance.url, topMatch.slug, topMatch.domain),
-                    {
-                      ...DEFAULT_QR_OPTIONS,
-                      fg: '#0c4a6e',
-                      logoMode: 'none',
-                      margin: 1,
-                    }
+                    topMatch.slug
                   )
-                )}`}
-                alt='QR'
-                className='h-11 w-11'
-              />
-            </button>
+                }
+                title={t('qrCode')}
+                className='shrink-0 overflow-hidden rounded-lg border border-sky-200 bg-white p-0.5 shadow-sm transition-transform hover:scale-105'
+              >
+                <img
+                  src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(
+                    renderQrSvg(
+                      buildShortUrl(instance.url, topMatch.slug, topMatch.domain),
+                      {
+                        ...DEFAULT_QR_OPTIONS,
+                        fg: '#0c4a6e',
+                        logoMode: 'none',
+                        margin: 1,
+                      }
+                    )
+                  )}`}
+                  alt='QR'
+                  decoding='sync'
+                  className='h-11 w-11'
+                />
+              </button>
+            )}
             <div className='min-w-0 flex-1'>
               <p className='text-[11px] font-medium text-sky-700 dark:text-sky-300'>
                 {t('existingLinkFound')}
@@ -732,15 +859,17 @@ export const LinkComposer = ({
               </div>
             </div>
           </div>
-          {(matchStats.counters || matchStats.views.length > 0) && (
-            <div className='mt-2 flex items-center gap-3 border-t border-sky-200/70 pt-2 dark:border-sky-800/50'>
+          {(matchStatsLoading || matchStats.counters || matchStats.views.length > 0) && (
+            <div className='mt-2 flex min-h-[36px] items-center gap-3 border-t border-sky-200/70 pt-2 dark:border-sky-800/50'>
               <div className='flex shrink-0 gap-3 text-[11px] tabular-nums'>
                 <div>
                   <span className='block text-[10px] text-sky-700/80 dark:text-sky-300/80'>
                     {t('visits')}
                   </span>
                   <b className='text-sky-950 dark:text-sky-100'>
-                    {matchStats.counters?.visits ?? 0}
+                    {matchStatsLoading && !matchStats.counters
+                      ? '—'
+                      : (matchStats.counters?.visits ?? 0)}
                   </b>
                 </div>
                 <div>
@@ -748,11 +877,19 @@ export const LinkComposer = ({
                     {t('visitors')}
                   </span>
                   <b className='text-sky-950 dark:text-sky-100'>
-                    {matchStats.counters?.visitors ?? 0}
+                    {matchStatsLoading && !matchStats.counters
+                      ? '—'
+                      : (matchStats.counters?.visitors ?? 0)}
                   </b>
                 </div>
               </div>
-              <SparklineChart data={matchStats.views} height={28} className='flex-1' />
+              {matchStats.views.length > 0 ? (
+                <SparklineChart data={matchStats.views} height={28} className='flex-1' />
+              ) : (
+                <div className='flex h-[28px] flex-1 items-center justify-end text-[10px] text-sky-700/60 dark:text-sky-300/60'>
+                  {matchStatsLoading ? '…' : ''}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -764,7 +901,7 @@ export const LinkComposer = ({
           <label className='text-xs font-medium text-zinc-600 dark:text-zinc-400'>
             {t('destinationUrl')}
           </label>
-          <div className='flex items-center gap-1'>
+          <div className='flex items-center gap-1.5'>
             {cleanPreview.removedCount > 0 && (
               <button
                 type='button'
@@ -778,15 +915,46 @@ export const LinkComposer = ({
                 {t('cleanTracking', { count: cleanPreview.removedCount })}
               </button>
             )}
-            {isHttpUrl(url) && (
+            {compact ? (
               <button
                 type='button'
-                onClick={() => onOpenQr(url, 'target')}
-                title={`${t('qrCode')} (Ctrl/Cmd+D)`}
-                className='sink-btn-ghost p-1'
+                role='switch'
+                aria-checked={inlineQrEnabled}
+                onClick={() =>
+                  updatePreferences({ autoShowInlineQr: !inlineQrEnabled })
+                }
+                title={`${t('inlineQrToggle')} (Ctrl/Cmd+D)`}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors duration-150 ${
+                  inlineQrEnabled
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-300'
+                    : 'border-zinc-200 bg-white text-zinc-500 hover:border-zinc-300 hover:text-zinc-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-400'
+                }`}
               >
-                <IconQr className='h-3.5 w-3.5' />
+                <IconQr className='h-3 w-3' />
+                <span>{t('inlineQrToggle')}</span>
+                <span
+                  className={`relative inline-flex h-3 w-5 items-center rounded-full transition-colors duration-150 ${
+                    inlineQrEnabled ? 'bg-emerald-500' : 'bg-zinc-300 dark:bg-zinc-600'
+                  }`}
+                >
+                  <span
+                    className={`h-2 w-2 rounded-full bg-white shadow-sm transition-transform duration-150 ${
+                      inlineQrEnabled ? 'translate-x-2.5' : 'translate-x-0.5'
+                    }`}
+                  />
+                </span>
               </button>
+            ) : (
+              isHttpUrl(url) && (
+                <button
+                  type='button'
+                  onClick={() => onOpenQr(url, 'target')}
+                  title={`${t('qrCode')} (Ctrl/Cmd+D)`}
+                  className='sink-btn-ghost p-1'
+                >
+                  <IconQr className='h-3.5 w-3.5' />
+                </button>
+              )
             )}
           </div>
         </div>
@@ -820,110 +988,296 @@ export const LinkComposer = ({
         </div>
       </div>
 
-      {/* Domain + Slug Input */}
-      <div className='space-y-1.5'>
-        <div className='flex items-center justify-between'>
-          <label className='text-xs font-medium text-zinc-600 dark:text-zinc-400'>
-            {t('slugLabel')}
-          </label>
-          <div className='flex items-center gap-1'>
-            {!isEdit && (
-              <>
-                <button
-                  type='button'
-                  onClick={handleRandomSlug}
-                  title={t('randomSlug')}
-                  className='inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-zinc-600 hover:bg-zinc-200/70 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
-                >
-                  <IconDice className='h-3 w-3' />
-                  {t('randomSlug')}
-                </button>
-                <button
-                  type='button'
-                  onClick={handleAiSlug}
-                  disabled={aiSlugLoading || !isHttpUrl(url)}
-                  title={t('aiSlug')}
-                  className='inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 hover:bg-emerald-50 disabled:opacity-40 dark:text-emerald-400 dark:hover:bg-emerald-950/50'
-                >
-                  {aiSlugLoading ? (
-                    <IconSpinner className='h-3 w-3 animate-spin' />
+      {/* Compact Mode: Side-by-Side [Pure Square QR (Left) | Slug + Advanced Trigger + Submit (Right)] */}
+      {compact ? (
+        <>
+          <div
+            data-qr-open={showInlineQrSlot ? 'true' : 'false'}
+            className='sink-qr-split items-stretch'
+          >
+            {/* Left Pure Square QR Tile */}
+            <div className='sink-qr-tile-wrap' aria-hidden={!showInlineQrSlot}>
+              <div className='h-[124px] w-[124px] min-[480px]:h-[148px] min-[480px]:w-[148px]'>
+                {isHttpUrl(inlineQrTargetUrl) && inlineQrSvg ? (
+                  <button
+                    type='button'
+                    onClick={() =>
+                      onOpenQr(
+                        inlineQrTargetUrl,
+                        savedResult?.link.slug ||
+                          slug.trim() ||
+                          (!isEdit ? topMatch?.slug : undefined)
+                      )
+                    }
+                    onContextMenu={e => {
+                      e.preventDefault();
+                      void handleCopyInlineQrPng();
+                    }}
+                    title={`${inlineQrTargetUrl}\n${t('inlineQrHoverHint')}`}
+                    className={`group relative flex h-full w-full items-center justify-center rounded-xl border bg-white p-2 transition-[border-color,transform] duration-150 active:scale-[0.98] dark:bg-zinc-950/70 ${
+                      savedResult
+                        ? 'border-emerald-300 ring-1 ring-emerald-400/30 dark:border-emerald-700'
+                        : 'border-zinc-200/90 hover:border-zinc-300 dark:border-zinc-700/90 dark:hover:border-zinc-600'
+                    }`}
+                  >
+                    <img
+                      src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(inlineQrSvg)}`}
+                      alt='Inline QR'
+                      decoding='sync'
+                      className='h-full w-full rounded object-contain'
+                    />
+                    <span className='pointer-events-none absolute bottom-1.5 rounded-full bg-zinc-900/80 px-2 py-0.5 text-[10px] font-medium text-white opacity-0 backdrop-blur-[2px] transition-opacity duration-150 group-hover:opacity-100'>
+                      {t('inlineQrHoverHint')}
+                    </span>
+                  </button>
+                ) : (
+                  <div className='flex h-full w-full flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-zinc-200 bg-zinc-50/70 text-zinc-400 dark:border-zinc-800 dark:bg-zinc-900/40'>
+                    <IconQr className='h-6 w-6 opacity-35' />
+                    <span className='px-2 text-center text-[10px]'>
+                      {t('inlineQrEmptyHint')}
+                    </span>
+                  </div>
+                )}
+              </div>
+              <canvas ref={inlineQrCanvasRef} className='hidden' />
+            </div>
+
+            {/* Right Column: Slug + Advanced Toggle + Submit Action */}
+            <div className='flex min-w-0 flex-col justify-between gap-2'>
+              {/* Domain + Slug Input */}
+              <div className='space-y-1'>
+                <div className='flex items-center justify-between'>
+                  <label className='text-xs font-medium text-zinc-600 dark:text-zinc-400'>
+                    {t('slugLabel')}
+                  </label>
+                  <div className='flex items-center gap-0.5'>
+                    {!isEdit && (
+                      <>
+                        <button
+                          type='button'
+                          onClick={handleRandomSlug}
+                          title={t('randomSlug')}
+                          className='inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-zinc-600 hover:bg-zinc-200/70 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
+                        >
+                          <IconDice className='h-3 w-3' />
+                          {t('randomSlug')}
+                        </button>
+                        <button
+                          type='button'
+                          onClick={handleAiSlug}
+                          disabled={aiSlugLoading || !isHttpUrl(url)}
+                          title={t('aiSlug')}
+                          className='inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 hover:bg-emerald-50 disabled:opacity-40 dark:text-emerald-400 dark:hover:bg-emerald-950/50'
+                        >
+                          {aiSlugLoading ? (
+                            <IconSpinner className='h-3 w-3 animate-spin' />
+                          ) : (
+                            <IconSparkles className='h-3 w-3' />
+                          )}
+                          {t('aiSlug')}
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                <div className='flex items-center overflow-hidden rounded-xl border border-zinc-200 bg-white transition-colors focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/20 dark:border-zinc-700 dark:bg-zinc-900'>
+                  {domains.length > 0 && !isEdit ? (
+                    <select
+                      value={domain}
+                      onChange={e => setDomain((e.target as HTMLSelectElement).value)}
+                      className='max-w-[146px] shrink-0 border-r border-zinc-200 bg-zinc-50 px-2 py-1.5 text-xs font-medium text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800/80 dark:text-zinc-200'
+                      aria-label={t('shortDomain')}
+                    >
+                      <option value=''>{getDisplayHost(instance.url)}</option>
+                      {domains.map(d => (
+                        <option key={d} value={d}>
+                          {getDisplayHost(instance.url, d)}
+                        </option>
+                      ))}
+                    </select>
                   ) : (
-                    <IconSparkles className='h-3 w-3' />
+                    <span className='max-w-[146px] shrink-0 truncate border-r border-zinc-200 bg-zinc-50 px-2 py-1.5 font-mono text-xs font-medium text-zinc-600 dark:border-zinc-700 dark:bg-zinc-800/80 dark:text-zinc-300'>
+                      {shortPreviewHost}
+                    </span>
                   )}
-                  {t('aiSlug')}
+                  <span className='pl-1.5 font-mono text-xs text-zinc-400'>/</span>
+                  <input
+                    type='text'
+                    value={slug}
+                    disabled={isEdit}
+                    onInput={e => {
+                      setSlug((e.target as HTMLInputElement).value);
+                      setError(null);
+                    }}
+                    placeholder={t('slugPlaceholder')}
+                    className='min-w-0 flex-1 bg-transparent px-1 py-1.5 font-mono text-xs text-zinc-900 placeholder-zinc-400 disabled:opacity-60 sm:text-sm dark:text-zinc-100 dark:placeholder-zinc-500'
+                  />
+                  {slug && !showInlineQrSlot && (
+                    <button
+                      type='button'
+                      onClick={() =>
+                        onOpenQr(buildShortUrl(instance.url, slug, domain || undefined), slug)
+                      }
+                      title={t('qrCode')}
+                      className='mr-1 sink-btn-ghost p-1'
+                    >
+                      <IconQr className='h-3.5 w-3.5' />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Advanced Options Trigger */}
+              <button
+                type='button'
+                onClick={() => setShowAdvanced(v => !v)}
+                className='flex w-full items-center justify-between rounded-xl border border-zinc-200/90 bg-zinc-50/70 px-3 py-2 text-xs font-medium text-zinc-700 transition-colors hover:border-zinc-300 hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900/40 dark:text-zinc-300 dark:hover:text-zinc-100'
+              >
+                <span className='flex items-center gap-1.5'>
+                  <IconSliders className='h-3.5 w-3.5 opacity-70' />
+                  {t('advancedOptions')}
+                  {totalAdvancedActive > 0 && (
+                    <span className='rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-emerald-800 tabular-nums dark:bg-emerald-900/50 dark:text-emerald-300'>
+                      {totalAdvancedActive}
+                    </span>
+                  )}
+                </span>
+                {showAdvanced ? (
+                  <IconChevronDown className='h-3.5 w-3.5 opacity-60' />
+                ) : (
+                  <IconChevronRight className='h-3.5 w-3.5 opacity-60' />
+                )}
+              </button>
+
+              {/* Primary Submit Actions */}
+              <div className='flex items-center gap-2'>
+                {isEdit && (
+                  <button
+                    type='button'
+                    onClick={handleCancelEdit}
+                    className='sink-btn-secondary shrink-0 py-2'
+                  >
+                    {t('cancel')}
+                  </button>
+                )}
+                <button
+                  type='submit'
+                  disabled={submitting || !url.trim()}
+                  className='sink-btn-primary w-full py-2 text-xs font-semibold sm:text-sm'
+                >
+                  {submitting && <IconSpinner className='h-4 w-4 animate-spin' />}
+                  {submitting
+                    ? t('creating')
+                    : isEdit
+                      ? t('saveChanges')
+                      : state.preferences.autoCopyOnCreate
+                        ? t('createAndCopy')
+                        : t('createShortLink')}
                 </button>
-              </>
+              </div>
+            </div>
+          </div>
+
+          {/* Smooth Full-Width Expanded Advanced Options Drawer */}
+        </>
+      ) : (
+        <div className='space-y-1.5'>
+          <div className='flex items-center justify-between'>
+            <label className='text-xs font-medium text-zinc-600 dark:text-zinc-400'>
+              {t('slugLabel')}
+            </label>
+            <div className='flex items-center gap-1'>
+              {!isEdit && (
+                <>
+                  <button
+                    type='button'
+                    onClick={handleRandomSlug}
+                    title={t('randomSlug')}
+                    className='inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-zinc-600 hover:bg-zinc-200/70 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100'
+                  >
+                    <IconDice className='h-3 w-3' />
+                    {t('randomSlug')}
+                  </button>
+                  <button
+                    type='button'
+                    onClick={handleAiSlug}
+                    disabled={aiSlugLoading || !isHttpUrl(url)}
+                    title={t('aiSlug')}
+                    className='inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-emerald-700 hover:bg-emerald-50 disabled:opacity-40 dark:text-emerald-400 dark:hover:bg-emerald-950/50'
+                  >
+                    {aiSlugLoading ? (
+                      <IconSpinner className='h-3 w-3 animate-spin' />
+                    ) : (
+                      <IconSparkles className='h-3 w-3' />
+                    )}
+                    {t('aiSlug')}
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          <div className='flex items-center overflow-hidden rounded-xl border border-zinc-200 bg-white transition-colors focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/20 dark:border-zinc-700 dark:bg-zinc-900'>
+            {domains.length > 0 && !isEdit ? (
+              <select
+                value={domain}
+                onChange={e => setDomain((e.target as HTMLSelectElement).value)}
+                className='max-w-[140px] border-r border-zinc-200 bg-zinc-50 px-2 py-2 text-xs font-medium text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800/80 dark:text-zinc-200'
+                aria-label={t('shortDomain')}
+              >
+                <option value=''>{getDisplayHost(instance.url)}</option>
+                {domains.map(d => (
+                  <option key={d} value={d}>
+                    {getDisplayHost(instance.url, d)}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span className='max-w-[155px] shrink-0 truncate border-r border-zinc-200 bg-zinc-50 px-2.5 py-2 font-mono text-xs font-medium text-zinc-600 dark:border-zinc-700 dark:bg-zinc-800/80 dark:text-zinc-300'>
+                {shortPreviewHost}
+              </span>
+            )}
+            <span className='pl-2 font-mono text-xs text-zinc-400'>/</span>
+            <input
+              type='text'
+              value={slug}
+              disabled={isEdit}
+              onInput={e => {
+                setSlug((e.target as HTMLInputElement).value);
+                setError(null);
+              }}
+              placeholder={t('slugPlaceholder')}
+              className='min-w-0 flex-1 bg-transparent px-1 py-2 font-mono text-sm text-zinc-900 placeholder-zinc-400 disabled:opacity-60 dark:text-zinc-100 dark:placeholder-zinc-500'
+            />
+            {slug && (
+              <button
+                type='button'
+                onClick={() =>
+                  onOpenQr(buildShortUrl(instance.url, slug, domain || undefined), slug)
+                }
+                title={t('qrCode')}
+                className='mr-1 sink-btn-ghost p-1.5'
+              >
+                <IconQr className='h-3.5 w-3.5' />
+              </button>
             )}
           </div>
         </div>
+      )}
 
-        <div className='flex items-center overflow-hidden rounded-xl border border-zinc-200 bg-white transition-colors focus-within:border-emerald-500 focus-within:ring-2 focus-within:ring-emerald-500/20 dark:border-zinc-700 dark:bg-zinc-900'>
-          {domains.length > 0 && !isEdit ? (
-            <select
-              value={domain}
-              onChange={e => setDomain((e.target as HTMLSelectElement).value)}
-              className='max-w-[140px] border-r border-zinc-200 bg-zinc-50 px-2 py-2 text-xs font-medium text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800/80 dark:text-zinc-200'
-              aria-label={t('shortDomain')}
-            >
-              <option value=''>{getDisplayHost(instance.url)}</option>
-              {domains.map(d => (
-                <option key={d} value={d}>
-                  {getDisplayHost(instance.url, d)}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <span className='max-w-[155px] shrink-0 truncate border-r border-zinc-200 bg-zinc-50 px-2.5 py-2 font-mono text-xs font-medium text-zinc-600 dark:border-zinc-700 dark:bg-zinc-800/80 dark:text-zinc-300'>
-              {shortPreviewHost}
-            </span>
-          )}
-          <span className='pl-2 font-mono text-xs text-zinc-400'>/</span>
-          <input
-            type='text'
-            value={slug}
-            disabled={isEdit}
-            onInput={e => {
-              setSlug((e.target as HTMLInputElement).value);
-              setError(null);
-            }}
-            placeholder={t('slugPlaceholder')}
-            className='min-w-0 flex-1 bg-transparent px-1 py-2 font-mono text-sm text-zinc-900 placeholder-zinc-400 disabled:opacity-60 dark:text-zinc-100 dark:placeholder-zinc-500'
-          />
-          {slug && (
-            <button
-              type='button'
-              onClick={() =>
-                onOpenQr(buildShortUrl(instance.url, slug, domain || undefined), slug)
-              }
-              title={t('qrCode')}
-              className='mr-1 sink-btn-ghost p-1.5'
-            >
-              <IconQr className='h-3.5 w-3.5' />
-            </button>
-          )}
-        </div>
-        {url.trim().length > 45 && !savedResult && (
-          <p className='px-0.5 text-[10px] text-zinc-500 tabular-nums dark:text-zinc-400'>
-            {t('qrDensityCompare', {
-              raw: url.trim().length,
-              short: `${shortPreviewHost}/${slug.trim() || 'xxxxxx'}`.length + 8,
-            })}
-          </p>
-        )}
-      </div>
-
-      {/* Collapsible Advanced Toggle */}
-      <div className='rounded-xl border border-zinc-200/90 bg-zinc-50/70 dark:border-zinc-800 dark:bg-zinc-900/40'>
+      {/* Advanced Options Panel (smooth full-width drawer in compact mode; standard collapsible card in modal mode) */}
+      {!compact && (
         <button
           type='button'
           onClick={() => setShowAdvanced(v => !v)}
-          className='flex w-full items-center justify-between px-3 py-2 text-xs font-medium text-zinc-700 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-zinc-100'
+          className='flex w-full items-center justify-between rounded-xl border border-zinc-200/90 bg-zinc-50/70 px-3 py-2 text-xs font-medium text-zinc-700 hover:text-zinc-900 dark:border-zinc-800 dark:bg-zinc-900/40 dark:text-zinc-300 dark:hover:text-zinc-100'
         >
           <span className='flex items-center gap-1.5'>
             <IconSliders className='h-3.5 w-3.5 opacity-70' />
             {t('advancedOptions')}
             {totalAdvancedActive > 0 && (
-              <span className='rounded-full bg-emerald-100 px-1.5 py-0.2 text-[10px] font-semibold text-emerald-800 tabular-nums dark:bg-emerald-900/50 dark:text-emerald-300'>
+              <span className='rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-emerald-800 tabular-nums dark:bg-emerald-900/50 dark:text-emerald-300'>
                 {totalAdvancedActive}
               </span>
             )}
@@ -934,9 +1288,15 @@ export const LinkComposer = ({
             <IconChevronRight className='h-3.5 w-3.5 opacity-60' />
           )}
         </button>
+      )}
 
-        {showAdvanced && (
-          <div className='divide-y divide-zinc-200/80 border-t border-zinc-200/80 dark:divide-zinc-800 dark:border-zinc-800'>
+      <AnimatedCollapse open={showAdvanced}>
+        <div className='rounded-xl border border-zinc-200/90 bg-zinc-50/70 dark:border-zinc-800 dark:bg-zinc-900/40'>
+          <div
+            className={`divide-y divide-zinc-200/80 dark:divide-zinc-800 ${
+              compact ? 'max-h-[205px] overflow-y-auto' : ''
+            }`}
+          >
             {/* Tags & Note */}
             <AccordionRow
               icon={<IconTag className='h-3.5 w-3.5' />}
@@ -1353,8 +1713,8 @@ export const LinkComposer = ({
               </div>
             </AccordionRow>
           </div>
-        )}
-      </div>
+        </div>
+      </AnimatedCollapse>
 
       {/* Inline Error */}
       {error && (
@@ -1364,32 +1724,34 @@ export const LinkComposer = ({
         </div>
       )}
 
-      {/* Submit Actions */}
-      <div className='flex items-center gap-2 pt-0.5'>
-        {isEdit && (
+      {/* Submit Actions (non-compact modal mode; compact mode renders Submit inside the right column beside QR) */}
+      {!compact && (
+        <div className='flex items-center gap-2 pt-0.5'>
+          {isEdit && (
+            <button
+              type='button'
+              onClick={handleCancelEdit}
+              className='sink-btn-secondary py-2'
+            >
+              {t('cancel')}
+            </button>
+          )}
           <button
-            type='button'
-            onClick={handleCancelEdit}
-            className='sink-btn-secondary py-2'
+            type='submit'
+            disabled={submitting || !url.trim()}
+            className='sink-btn-primary w-full py-2 font-semibold'
           >
-            {t('cancel')}
+            {submitting && <IconSpinner className='h-4 w-4 animate-spin' />}
+            {submitting
+              ? t('creating')
+              : isEdit
+                ? t('saveChanges')
+                : state.preferences.autoCopyOnCreate
+                  ? t('createAndCopy')
+                  : t('createShortLink')}
           </button>
-        )}
-        <button
-          type='submit'
-          disabled={submitting || !url.trim()}
-          className='sink-btn-primary w-full py-2 font-semibold'
-        >
-          {submitting && <IconSpinner className='h-4 w-4 animate-spin' />}
-          {submitting
-            ? t('creating')
-            : isEdit
-              ? t('saveChanges')
-              : state.preferences.autoCopyOnCreate
-                ? t('createAndCopy')
-                : t('createShortLink')}
-        </button>
-      </div>
+        </div>
+      )}
     </form>
   );
 };
@@ -1415,23 +1777,26 @@ const AccordionRow = ({
     <button
       type='button'
       onClick={onToggle}
-      className='flex w-full items-center justify-between px-3 py-2 text-left text-xs font-medium text-zinc-700 hover:bg-zinc-100/80 dark:text-zinc-300 dark:hover:bg-zinc-800/50'
+      aria-expanded={open}
+      className='flex w-full items-center justify-between px-3 py-2 text-left text-xs font-medium text-zinc-700 transition-colors hover:bg-zinc-100/80 dark:text-zinc-300 dark:hover:bg-zinc-800/50'
     >
       <span className='flex items-center gap-2'>
         <span className='text-zinc-400'>{icon}</span>
         {title}
         {count > 0 && (
-          <span className='rounded bg-emerald-100 px-1.5 text-[10px] font-semibold text-emerald-700 tabular-nums dark:bg-emerald-900/50 dark:text-emerald-300'>
+          <span className='rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-emerald-700 tabular-nums dark:bg-emerald-900/50 dark:text-emerald-300'>
             {count}
           </span>
         )}
       </span>
-      {open ? (
-        <IconChevronDown className='h-3.5 w-3.5 text-zinc-400' />
-      ) : (
-        <IconChevronRight className='h-3.5 w-3.5 text-zinc-400' />
-      )}
+      <IconChevronDown
+        className={`h-3.5 w-3.5 text-zinc-400 transition-transform duration-150 ${
+          open ? 'rotate-0' : '-rotate-90'
+        }`}
+      />
     </button>
-    {open && <div className='px-3 pb-3 pt-1'>{children}</div>}
+    <AnimatedCollapse open={open}>
+      <div className='px-3 pb-3 pt-1'>{children}</div>
+    </AnimatedCollapse>
   </div>
 );

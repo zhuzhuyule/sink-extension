@@ -1,10 +1,11 @@
 import { atom, useAtom } from 'jotai';
-import { useEffect, useCallback } from 'preact/hooks';
+import { useCallback, useEffect, useLayoutEffect, useMemo } from 'preact/hooks';
 import { STORAGE_KEY } from '@src/constant';
 import {
   createEmptyState,
   loadAppState,
   patchPreferences,
+  readSyncStateSnapshot,
   removeInstance,
   setActiveInstanceId,
   updateInstanceLinksCache,
@@ -64,16 +65,39 @@ export function useToast() {
 }
 
 const EMPTY_LINKS: SinkLink[] = [];
+let lastWrittenStateJson = '';
 
 export function useAppState() {
   const [state, setState] = useAtom(appStateAtom);
   const [loaded, setLoaded] = useAtom(appLoadedAtom);
 
+  const commitLocalState = useCallback(
+    (next: AppStorageState) => {
+      try {
+        lastWrittenStateJson = JSON.stringify(next);
+      } catch {
+        lastWrittenStateJson = '';
+      }
+      setState(next);
+    },
+    [setState]
+  );
+
+  useLayoutEffect(() => {
+    if (loaded) return;
+    const snap = readSyncStateSnapshot();
+    if (snap) {
+      commitLocalState(snap);
+      applyThemeClass(snap.preferences.theme);
+      setLoaded(true);
+    }
+  }, [loaded, commitLocalState, setLoaded]);
+
   useEffect(() => {
     let active = true;
     loadAppState().then(initial => {
       if (!active) return;
-      setState(initial);
+      commitLocalState(initial);
       applyThemeClass(initial.preferences.theme);
       setLoaded(true);
     });
@@ -81,6 +105,16 @@ export function useAppState() {
     const unsub = addStorageListener((changes, area) => {
       if (area !== 'local' || !changes[STORAGE_KEY]?.newValue) return;
       const next = changes[STORAGE_KEY].newValue as AppStorageState;
+      let incomingJson = '';
+      try {
+        incomingJson = JSON.stringify(next);
+      } catch {
+        incomingJson = '';
+      }
+      if (incomingJson && incomingJson === lastWrittenStateJson) {
+        return;
+      }
+      lastWrittenStateJson = incomingJson;
       setState(next);
       if (next.preferences?.theme) {
         applyThemeClass(next.preferences.theme);
@@ -91,7 +125,17 @@ export function useAppState() {
       active = false;
       unsub();
     };
-  }, [setState, setLoaded]);
+  }, [commitLocalState, setState, setLoaded]);
+
+  useLayoutEffect(() => {
+    if (loaded) return;
+    const snap = readSyncStateSnapshot();
+    if (snap) {
+      commitLocalState(snap);
+      applyThemeClass(snap.preferences.theme);
+      setLoaded(true);
+    }
+  }, [loaded, commitLocalState, setLoaded]);
 
   useEffect(() => {
     applyThemeClass(state.preferences.theme);
@@ -108,10 +152,34 @@ export function useAppState() {
     return () => media.removeEventListener?.('change', handler);
   }, [state.preferences.theme]);
 
-  const activeInstance: SinkInstance | null =
+  const rawActive: SinkInstance | null =
     state.instances.find(i => i.id === state.activeInstanceId) ??
     state.instances[0] ??
     null;
+
+  const customDomainsKey = (rawActive?.customDomains || []).join(',');
+  const discoveredDomainsKey = (rawActive?.discoveredDomains || []).join(',');
+
+  const activeInstance = useMemo<SinkInstance | null>(
+    () => rawActive,
+    // Keep object reference stable across linksCache / preferences updates
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      rawActive?.id,
+      rawActive?.name,
+      rawActive?.url,
+      rawActive?.token,
+      rawActive?.cfAccessClientId,
+      rawActive?.cfAccessClientSecret,
+      rawActive?.userEmail,
+      rawActive?.isAdmin,
+      rawActive?.linkProxyEnabled,
+      rawActive?.legacyMode,
+      rawActive?.lastVerifiedAt,
+      customDomainsKey,
+      discoveredDomainsKey,
+    ]
+  );
 
   const activeLinks: SinkLink[] = activeInstance
     ? state.linksCache[activeInstance.id] || EMPTY_LINKS
@@ -120,42 +188,42 @@ export function useAppState() {
   const saveInstance = useCallback(
     async (input: Omit<SinkInstance, 'id'> & { id?: string }, makeActive = true) => {
       const res = await upsertInstance(input, makeActive);
-      setState(res.state);
+      commitLocalState(res.state);
       return res.instance;
     },
-    [setState]
+    [commitLocalState]
   );
 
   const deleteInstance = useCallback(
     async (id: string) => {
       const next = await removeInstance(id);
-      setState(next);
+      commitLocalState(next);
     },
-    [setState]
+    [commitLocalState]
   );
 
   const switchInstance = useCallback(
     async (id: string) => {
       const next = await setActiveInstanceId(id);
-      setState(next);
+      commitLocalState(next);
     },
-    [setState]
+    [commitLocalState]
   );
 
   const setLinksForInstance = useCallback(
     async (instanceId: string, links: SinkLink[]) => {
       const next = await updateInstanceLinksCache(instanceId, links);
-      setState(next);
+      commitLocalState(next);
     },
-    [setState]
+    [commitLocalState]
   );
 
   const updatePreferences = useCallback(
     async (patch: Partial<ExtensionPreferences>) => {
       const next = await patchPreferences(patch);
-      setState(next);
+      commitLocalState(next);
     },
-    [setState]
+    [commitLocalState]
   );
 
   return {
